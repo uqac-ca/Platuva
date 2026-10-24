@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4f626a1698288ad4fa3a5091adecd2ba, type: 3}
+  m_Name: BiomeSet
+  m_EditorClassIdentifier: 
+  volcano: {fileID: 11400000, guid: 1e87a6ec4e1287940b98b7bdbb1a5140, type: 2}
+  terrains:
+  - {fileID: 11400000, guid: c654e92506d24f744867c2a499930be5, type: 2}
+  - {fileID: 11400000, guid: 3e83f62c143b7d946a88fd5f411143ba, type: 2}
+  - {fileID: 11400000, guid: dc6693aa78d186248a55136f840defef, type: 2}
+  - {fileID: 11400000, guid: f80f4a46265fe48428256ff0d2099e9c, type: 2}
+  - {fileID: 11400000, guid: 9d1a333509ad3fc40841a33c2dbc63d0, type: 2}

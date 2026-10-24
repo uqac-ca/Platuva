@@ -1,0 +1,46 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Platuva.Map
+{
+    public static class HexMesh
+    {
+        // Hexagonal prism standing on y = 0, flat shaded, no bottom face
+        public static Mesh Prism(float radius, float height)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var up = Vector3.up * height;
+
+            for (int i = 0; i < 6; i++)
+            {
+                Vector3 a = Corner(radius, i);
+                Vector3 b = Corner(radius, i + 1);
+                AddTri(verts, tris, up, up + b, up + a);
+                AddTri(verts, tris, up + a, up + b, b);
+                AddTri(verts, tris, up + a, b, a);
+            }
+
+            var mesh = new Mesh { name = "HexPrism" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        // Pointy top corners, counter clockwise from above starting at 30 degrees
+        public static Vector3 Corner(float radius, int i)
+        {
+            float angle = Mathf.Deg2Rad * (60f * i + 30f);
+            return new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+        }
+
+        static void AddTri(List<Vector3> verts, List<int> tris, Vector3 a, Vector3 b, Vector3 c)
+        {
+            tris.Add(verts.Count); verts.Add(a);
+            tris.Add(verts.Count); verts.Add(b);
+            tris.Add(verts.Count); verts.Add(c);
+        }
+    }
+}

@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 016e7ae0ceaf1fd438bb6805b36a21bd, type: 3}
+  m_Name: Sand
+  m_EditorClassIdentifier: 
+  color: {r: 0.9, g: 0.8, b: 0.45, a: 1}
+  pattern: {fileID: 2800000, guid: d172e6cb687bee741af39ca0261cb4c9, type: 3}
+  heightMap: {fileID: 0}
+  heightScale: 0
+  heightOffset: -0.02
+  noiseMultiplier: 0.3
