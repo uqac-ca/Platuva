@@ -151,7 +151,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4864c2489346ff140bbf2573d18e8476, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  firstScene: MapTest
+  firstScene: MultiplayerTest
 --- !u!4 &591128787
 Transform:
   m_ObjectHideFlags: 0

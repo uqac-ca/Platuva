@@ -35,6 +35,14 @@ namespace Platuva.Map
             ApplyColors();
         }
 
+        public void SetBiomes(Biome volcano, Biome a, Biome b)
+        {
+            Biomes[0] = volcano;
+            Biomes[1] = a;
+            Biomes[2] = b;
+            ApplyColors();
+        }
+
         public void SetGhost(Material material, float ghostAlpha)
         {
             alpha = ghostAlpha;
