@@ -1,0 +1,98 @@
+using Platuva.Map;
+using UnityEngine;
+
+namespace Platuva.Buildings
+{
+    // Placeholder shapes: small cubes for huts, a domed disc for temples, a tall cylinder for towers
+    public class BuildingView : MonoBehaviour
+    {
+        static readonly int ColorId = Shader.PropertyToID("_Color");
+
+        [SerializeField] Settlements settlements;
+        // Purple, orange, white, black: none of them looks like a biome
+        [SerializeField] Color[] playerColors =
+        {
+            new Color(0.6f, 0.25f, 0.85f), new Color(1f, 0.5f, 0.05f),
+            new Color(0.95f, 0.95f, 0.95f), new Color(0.12f, 0.12f, 0.14f)
+        };
+        [SerializeField] float lift = 0.02f;
+
+        Transform root;
+        bool dirty = true;
+
+        public Color PlayerColor(int player) => playerColors[player % playerColors.Length];
+
+        void Awake()
+        {
+            root = new GameObject("Buildings").transform;
+            root.SetParent(settlements.Board.transform, false);
+        }
+
+        void OnEnable() => settlements.Changed += MarkDirty;
+        void OnDisable() => settlements.Changed -= MarkDirty;
+        void MarkDirty() => dirty = true;
+
+        // Rebuilt from scratch, simple and never out of sync
+        void LateUpdate()
+        {
+            if (!dirty) return;
+            dirty = false;
+
+            foreach (Transform child in root) Destroy(child.gameObject);
+            foreach (var pair in settlements.Buildings)
+                Tint(Create(pair.Value.Type, pair.Value.Count, pair.Key, root), PlayerColor(pair.Value.Owner));
+        }
+
+        public GameObject Create(BuildingType type, int count, Hex hex, Transform parent)
+        {
+            var board = settlements.Board;
+            var shape = new GameObject(type.ToString());
+            shape.transform.SetParent(parent, false);
+            shape.transform.localPosition = board.ToLocal(hex, board.LevelAt(hex)) + Vector3.up * lift;
+
+            switch (type)
+            {
+                case BuildingType.Hut:
+                    for (int i = 0; i < count; i++)
+                    {
+                        // Several huts share the hex in a small ring
+                        float angle = i * Mathf.PI * 2f / count;
+                        var offset = count == 1 ? Vector3.zero : new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.28f;
+                        Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.2f, 0.18f, 0.2f));
+                    }
+                    break;
+                case BuildingType.Temple:
+                    Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.6f, 0.1f, 0.6f));
+                    Part(shape.transform, PrimitiveType.Sphere, Vector3.down * 0.1f, new Vector3(0.4f, 0.4f, 0.4f));
+                    break;
+                case BuildingType.Tower:
+                    Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.26f, 0.8f, 0.26f));
+                    Part(shape.transform, PrimitiveType.Cube, Vector3.up * 0.8f, new Vector3(0.34f, 0.1f, 0.34f));
+                    break;
+            }
+            return shape;
+        }
+
+        public static void Tint(GameObject shape, Color color, Material material = null)
+        {
+            var block = new MaterialPropertyBlock();
+            block.SetColor(ColorId, color);
+            foreach (var renderer in shape.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (material) renderer.sharedMaterial = material;
+                renderer.SetPropertyBlock(block);
+            }
+        }
+
+        // Size is the real size of the part, bottom is where it stands
+        static void Part(Transform parent, PrimitiveType type, Vector3 bottom, Vector3 size)
+        {
+            var part = GameObject.CreatePrimitive(type);
+            Destroy(part.GetComponent<Collider>());
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = bottom + Vector3.up * (size.y * 0.5f);
+            // Unity cylinders are 2 units tall
+            part.transform.localScale = type == PrimitiveType.Cylinder ? new Vector3(size.x, size.y * 0.5f, size.z) : size;
+        }
+    }
+}

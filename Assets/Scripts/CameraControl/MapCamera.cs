@@ -8,6 +8,9 @@ namespace Platuva.CameraControl
     [RequireComponent(typeof(Camera))]
     public class MapCamera : MonoBehaviour
     {
+        // Set by tools that use the wheel themselves, zoom waits until it is released
+        public static bool ScrollCaptured;
+
         [SerializeField] Board board;
 
         [Header("Zoom path (x = distance behind focus, y = height)")]
@@ -55,7 +58,7 @@ namespace Platuva.CameraControl
         void HandleZoom()
         {
             float scroll = Input.mouseScrollDelta.y;
-            if (scroll == 0f) return;
+            if (scroll == 0f || ScrollCaptured) return;
 
             zoomFrom = zoom;
             zoomTo = Mathf.Clamp01(zoomTo - scroll * zoomStep);
