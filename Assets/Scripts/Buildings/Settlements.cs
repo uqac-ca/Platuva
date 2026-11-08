@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Platuva.Buildings
 {
-    // Huts, temples and towers on the board, with the Taluva build rules
+    // Huts, temples and towers on the board, with the Platuva build rules
     // A village is a group of neighbor hexes holding buildings of the same player
     public class Settlements : MonoBehaviour
     {
@@ -54,9 +54,24 @@ namespace Platuva.Buildings
 
         public void Begin(int playerCount)
         {
+            if (playerCount < 2 || playerCount > 4)
+            {
+                Debug.LogWarning("Number of player must be between 2 and 4");
+                return;
+            }
             buildings.Clear();
             stocks.Clear();
-            for (int i = 0; i < playerCount; i++) stocks.Add(new PlayerStock());
+            for (int i = 0; i < playerCount; i++)
+            {
+                var color = (PlayerColor)i;
+                switch (playerCount)
+                {
+                    case 2 : stocks.Add(new PlayerStock(i, color, 24)); break;
+                    case 3 : stocks.Add(new PlayerStock(i, color, 18)); break;
+                    case 4 : stocks.Add(new PlayerStock(i, color, 12)); break;
+                }
+                
+            }
             Changed?.Invoke();
         }
 
