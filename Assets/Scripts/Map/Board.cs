@@ -11,6 +11,9 @@ namespace Platuva.Map
             public int Level;
             public Biome Biome;
             public MeshRenderer Renderer;
+            // Which placed tile this hex belongs to (order of placement) and how that tile was turned
+            public int TileIndex;
+            public int Rotation;
         }
 
         [SerializeField] int radius = 10;
@@ -81,7 +84,11 @@ namespace Platuva.Map
             for (int i = 0; i < 3; i++)
             {
                 if (cells.TryGetValue(placed[i], out var below)) Covered?.Invoke(below.Renderer);
-                cells[placed[i]] = new Cell { Level = level + 1, Biome = tile.Biomes[i], Renderer = tile.Hexes[i] };
+                cells[placed[i]] = new Cell
+                {
+                    Level = level + 1, Biome = tile.Biomes[i], Renderer = tile.Hexes[i],
+                    TileIndex = tiles.Count, Rotation = ((rotation % 6) + 6) % 6
+                };
             }
 
             tiles.Add(tile);

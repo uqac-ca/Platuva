@@ -58,6 +58,8 @@ namespace Platuva.Multiplayer
         public int Seq => int.TryParse(GetData(KeySeq), out int seq) ? seq : 0;
         public bool IsMyTurn => Current == Phase.Game && TurnPlayerId == PlayerId && pendingSeq != Seq;
         public IReadOnlyList<string> Moves => moves;
+        // Player ids in turn order, fixed when the game starts
+        public string[] TurnOrder => (GetData(KeyOrder) ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
 
         async void Start()
         {

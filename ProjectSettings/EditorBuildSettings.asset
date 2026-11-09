@@ -20,4 +20,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/VillageTest.unity
     guid: 158c721969299a448be2c9261b6774eb
+  - enabled: 1
+    path: Assets/Scenes/Game.unity
+    guid: 5eb560430b904784ca8672e30b752746
   m_configObjects: {}
