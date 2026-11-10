@@ -7,7 +7,6 @@ namespace Platuva.Buildings
     {
         public int PlayerId { get; }
         public PlayerColor Color { get; }
-        public int PlayerTiles; 
 
         public const int StartHuts = 20;
         public const int StartTemples = 3;
@@ -21,11 +20,11 @@ namespace Platuva.Buildings
         // Placing every piece of two kinds wins right away
         public bool HasWon => (Huts == 0 ? 1 : 0) + (Temples == 0 ? 1 : 0) + (Towers == 0 ? 1 : 0) >= 2;
 
-        public PlayerStock(int id, PlayerColor color, int nbTiles)
+        // Same pieces for any player count, and every player draws from the one shared stack of 48 tiles
+        public PlayerStock(int id, PlayerColor color)
         {
             PlayerId = id;
             Color = color;
-            PlayerTiles = nbTiles;
         }
         
         public int Left(BuildingType type) => type switch

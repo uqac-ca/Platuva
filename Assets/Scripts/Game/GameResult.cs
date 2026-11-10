@@ -3,7 +3,8 @@ using Platuva.Buildings;
 
 namespace Platuva.Game
 {
-    // Final ranking: the winner first, then most towers placed, then temples, then huts, players who are out last
+    // Final ranking (Taluva rules): the winner first, then most temples placed, then towers, then huts
+    // Huts lost under a tile still count as placed, players who are out come last
     public static class GameResult
     {
         public static int Placed(PlayerStock stock, BuildingType type) => type switch
@@ -22,7 +23,7 @@ namespace Platuva.Game
             {
                 if (a == winner || b == winner) return a == winner ? -1 : 1;
                 if (stocks[a].Eliminated != stocks[b].Eliminated) return stocks[a].Eliminated ? 1 : -1;
-                foreach (var type in new[] { BuildingType.Tower, BuildingType.Temple, BuildingType.Hut })
+                foreach (var type in new[] { BuildingType.Temple, BuildingType.Tower, BuildingType.Hut })
                 {
                     int diff = Placed(stocks[b], type) - Placed(stocks[a], type);
                     if (diff != 0) return diff;
@@ -32,7 +33,7 @@ namespace Platuva.Game
             return order;
         }
 
-        // True when the two players end with the same towers, temples and huts
+        // True when the two players end with the same temples, towers and huts
         public static bool Tied(PlayerStock a, PlayerStock b) =>
             a.Eliminated == b.Eliminated
             && a.Towers == b.Towers && a.Temples == b.Temples && a.Huts == b.Huts;

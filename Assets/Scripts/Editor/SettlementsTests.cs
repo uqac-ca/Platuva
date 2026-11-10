@@ -78,6 +78,7 @@ namespace Platuva.Editor
         }
 
         static BuildMove Move(BuildingType type, int q, int r) => new BuildMove(type, new Hex(q, r));
+        static BuildMove Expand(int q, int r) => BuildMove.Expansion(new Hex(q, r));
 
         // A at (1,0) (1,-1) (2,0) (2,1), B at (1,1) (0,2), volcanoes at (0,0) (3,0) (1,2)
         void Island()
@@ -103,7 +104,7 @@ namespace Platuva.Editor
         {
             Island();
             settlements.Apply(0, Move(BuildingType.Hut, 1, 0));
-            Assert.IsTrue(settlements.Apply(0, Move(BuildingType.Hut, 2, 0)));
+            Assert.IsTrue(settlements.Apply(0, Expand(2, 0)));
 
             foreach (var hex in new[] { new Hex(1, -1), new Hex(2, 0) })
                 Assert.IsTrue(settlements.Buildings.ContainsKey(hex), hex.ToString());
@@ -123,6 +124,26 @@ namespace Platuva.Editor
         }
 
         [Test]
+        public void HutNextToOwnVillageJoinsIt()
+        {
+            Island();
+            settlements.Apply(0, Move(BuildingType.Hut, 1, 0));
+            Assert.IsTrue(settlements.Apply(0, Move(BuildingType.Hut, 2, 0)));
+            Assert.IsFalse(settlements.Buildings.ContainsKey(new Hex(1, -1)), "a hut is a single hut, not an expansion");
+            Assert.AreEqual(2, settlements.SettlementAt(new Hex(1, 0)).Count);
+            Assert.AreEqual(18, settlements.Stocks[0].Huts);
+        }
+
+        [Test]
+        public void ExpandNeedsOwnVillage()
+        {
+            Island();
+            Assert.IsFalse(settlements.Apply(0, Expand(1, 0)), "no village");
+            settlements.Apply(1, Move(BuildingType.Hut, 1, 0));
+            Assert.IsFalse(settlements.Apply(0, Expand(2, 0)), "someone else's village");
+        }
+
+        [Test]
         public void HutAwayFromVillageNeedsLevelOne()
         {
             for (int i = 0; i < 2; i++) Place(5, 0, 0, a, a);
@@ -136,7 +157,7 @@ namespace Platuva.Editor
             settlements.Apply(0, Move(BuildingType.Hut, 1, 0));
             Assert.IsFalse(settlements.Apply(0, Move(BuildingType.Temple, 1, 1)), "village too small");
 
-            settlements.Apply(0, Move(BuildingType.Hut, 2, 0));
+            settlements.Apply(0, Expand(2, 0));
             Assert.IsTrue(settlements.Apply(0, Move(BuildingType.Temple, 1, 1)));
             Assert.IsFalse(settlements.Apply(0, Move(BuildingType.Temple, 0, 2)), "village has a temple");
             Assert.AreEqual(2, settlements.Stocks[0].Temples);
@@ -163,7 +184,7 @@ namespace Platuva.Editor
             Place(8, 0, 3, a, a);
 
             settlements.Apply(0, Move(BuildingType.Hut, 7, 0));
-            Assert.IsTrue(settlements.Apply(0, Move(BuildingType.Hut, 7, 1)));
+            Assert.IsTrue(settlements.Apply(0, Expand(7, 1)));
             // (6,0) on level 3 and (7,1) on level 1 touch (7,0), (6,-1) does not
             Assert.AreEqual(3, settlements.Buildings[new Hex(6, 0)].Count);
             Assert.IsFalse(settlements.Buildings.ContainsKey(new Hex(6, -1)));
@@ -178,7 +199,7 @@ namespace Platuva.Editor
             var cells = Tile.Cells(new Hex(0, 0), 0);
             Assert.IsFalse(settlements.CanCover(cells), "whole village");
 
-            settlements.Apply(0, Move(BuildingType.Hut, 2, 0));
+            settlements.Apply(0, Expand(2, 0));
             settlements.Apply(0, Move(BuildingType.Temple, 1, 1));
             Assert.IsTrue(settlements.CanCover(cells));
             Assert.IsFalse(settlements.CanCover(Tile.Cells(new Hex(1, 2), 2)), "temple");
@@ -224,6 +245,12 @@ namespace Platuva.Editor
             Assert.AreEqual(move.Type, parsed.Type);
             Assert.AreEqual(move.Hex, parsed.Hex);
             Assert.IsFalse(BuildMove.TryParse("9,0,0", out _));
+
+            var expand = Expand(2, -1);
+            Assert.IsTrue(BuildMove.TryParse(expand.ToString(), out parsed));
+            Assert.IsTrue(parsed.Expand);
+            Assert.AreEqual(BuildingType.Hut, parsed.Type);
+            Assert.AreEqual(expand.Hex, parsed.Hex);
         }
     }
 }
