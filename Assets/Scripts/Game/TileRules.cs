@@ -9,6 +9,8 @@ namespace Platuva.Game
    
     public class TileRules
     {
+        static readonly Hex Center = new Hex(0, 0);
+
         readonly Board board;
         readonly Biome volcano;
         readonly Settlements settlements;
@@ -51,7 +53,13 @@ namespace Platuva.Game
         Placement CheckExpand(Hex[] hexes, out string reason)
         {
             reason = null;
-            if (board.Cells.Count == 0) return Placement.First;
+            if (board.Cells.Count == 0)
+            {
+                // The first tile goes in the middle of the table
+                if (System.Array.IndexOf(hexes, Center) >= 0) return Placement.First;
+                reason = "The first tile must cover the center";
+                return Placement.Invalid;
+            }
 
             foreach (var hex in hexes)
             foreach (var dir in Hex.Directions)

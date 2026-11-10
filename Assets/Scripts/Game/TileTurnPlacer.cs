@@ -28,6 +28,14 @@ namespace Platuva.Game
         public bool Active { get; private set; }
         // Why the hovered pose is refused, null when it is allowed or nothing is hovered
         public string Reason { get; private set; }
+        // Pose under the mouse while active, published live to the other players
+        public bool HasHover { get; private set; }
+        public Hex HoverOrigin { get; private set; }
+        public int HoverRotation { get; private set; }
+        // Level the hovered tile would end on (1 on the ground)
+        public int HoverLevel { get; private set; }
+        // Current rotation, also while nothing is hovered
+        public int Rotation => rotation;
 
         void Start()
         {
@@ -49,7 +57,26 @@ namespace Platuva.Game
         {
             Active = false;
             Reason = null;
+            HasHover = false;
             Hide();
+        }
+
+        // Ghost of another player's hovered tile, only while we are not placing ours
+        public void ShowRemote(Biome volcano, Biome terrainA, Biome terrainB, Hex origin, int rotation)
+        {
+            if (Active) return;
+            CreateObjects();
+            Hide();
+            ghost.SetBiomes(volcano, terrainA, terrainB);
+            ghost.SetOutline(Color.white);
+            ghost.gameObject.SetActive(true);
+            ghost.SetPose(board, origin, rotation, board.LevelFor(Tile.Cells(origin, rotation)));
+            ghost.transform.localPosition += Vector3.up * ghostHover;
+        }
+
+        public void HideRemote()
+        {
+            if (!Active) Hide();
         }
 
         void CreateObjects()
@@ -58,7 +85,7 @@ namespace Platuva.Game
 
             ghost = Instantiate(tilePrefab, board.transform);
             ghost.name = "TileGhost";
-            ghost.SetGhost(ghostMaterial, 0.6f);
+            // Opaque like a real tile, its outline shows if the pose is allowed
 
             var mesh = HexMesh.Prism(board.HexSize * 0.98f, 0.02f);
             for (int i = 0; i < marks.Length; i++)
@@ -83,10 +110,12 @@ namespace Platuva.Game
         {
             if (!Active) return;
 
-            if (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(1))
+            bool overUi = blocked != null && blocked();
+            // A / E turn the camera, the tile turns with R or RMB
+            if (Input.GetKeyDown(KeyCode.R) || (!overUi && Input.GetMouseButtonDown(1)))
                 rotation = (rotation + 1) % 6;
 
-            bool overUi = blocked != null && blocked();
+            HasHover = false;
             if (overUi || !cam || !board.TryGetHex(cam.ScreenPointToRay(Input.mousePosition), out var origin))
             {
                 Reason = null;
@@ -105,9 +134,17 @@ namespace Platuva.Game
 
             bool valid = rules.IsValid(origin, rotation, out var reason);
             Reason = valid ? null : reason;
+            HasHover = true;
+            HoverOrigin = origin;
+            HoverRotation = rotation;
+            int level = board.LevelFor(cells);
+            HoverLevel = level + 1;
 
+            var outline = valid ? validColor : invalidColor;
+            outline.a = 1f;
+            ghost.SetOutline(outline);
             ghost.gameObject.SetActive(true);
-            ghost.SetPose(board, origin, rotation, board.LevelFor(cells));
+            ghost.SetPose(board, origin, rotation, level);
             ghost.transform.localPosition += Vector3.up * ghostHover;
 
             var block = new MaterialPropertyBlock();

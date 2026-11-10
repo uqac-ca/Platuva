@@ -1,4 +1,6 @@
 using Platuva.Buildings;
+using Platuva.Core;
+using Platuva.Map;
 using UnityEngine;
 
 namespace Platuva.Game
@@ -9,13 +11,22 @@ namespace Platuva.Game
         [SerializeField] GameLoop game;
         [SerializeField] BuildingView view;
 
+        readonly TilePreview preview = new TilePreview();
+        // Own key so the preview panel blocks clicks like the others
+        readonly object previewPanel = new object();
         GUIStyle rich;
 
         void OnGUI()
         {
-            rich ??= new GUIStyle(GUI.skin.label) { richText = true, wordWrap = true };
+            // Online and not in a game yet: the lobby panel says what to do
+            if (!game.IsLocal && game.Current == GameLoop.Phase.NotStarted && string.IsNullOrEmpty(game.Problem)) return;
 
-            var area = new Rect(10, Screen.height - 190, 440, 180);
+            Hud.Begin();
+            rich = Hud.Rich;
+            float s = Hud.Scale;
+
+            var area = new Rect(10 * s, Screen.height - 190 * s, 440 * s, 180 * s);
+            Hud.Panel(this, area);
             GUILayout.BeginArea(area, GUI.skin.box);
 
             if (!string.IsNullOrEmpty(game.Problem))
@@ -36,6 +47,8 @@ namespace Platuva.Game
             }
 
             GUILayout.EndArea();
+
+            DrawTilePreview(s);
         }
 
         void DrawTurn()
@@ -52,19 +65,42 @@ namespace Platuva.Game
                     break;
                 case GameLoop.Phase.Tile:
                     GUILayout.Label($"{name}: place your tile", rich);
-                    GUILayout.Label("LMB place | R / RMB rotate | WASD / MMB pan | wheel zoom", rich);
+                    GUILayout.Label("LMB place | R / RMB turn tile | A / E turn view | ZQSD / arrows / MMB pan | wheel zoom", rich);
                     if (!string.IsNullOrEmpty(game.TileRefusal))
                         GUILayout.Label($"<color=#ff6060>{game.TileRefusal}</color>", rich);
                     break;
                 case GameLoop.Phase.Build:
                     GUILayout.Label($"{name}: build", rich);
-                    GUILayout.Label("Escape takes the tile back", rich);
                     break;
                 case GameLoop.Phase.Sending:
                     GUILayout.Label("Sending the move...", rich);
                     break;
             }
         }
+
+        // Bottom right: the tile to place, flat and turned like the ghost, with where it would land
+        void DrawTilePreview(float s)
+        {
+            if (!game.TryGetMyTile(out var volcano, out var terrainA, out var terrainB)) return;
+
+            var placer = game.TilePlacer;
+            var area = new Rect(Screen.width - 250 * s, Screen.height - 300 * s, 240 * s, 290 * s);
+            Hud.Panel(previewPanel, area);
+            GUILayout.BeginArea(area, GUI.skin.box);
+
+            GUILayout.Label("<b>Your tile</b>", rich);
+            var picture = GUILayoutUtility.GetRect(180 * s, 160 * s, GUILayout.ExpandWidth(true));
+            GUI.DrawTexture(picture, preview.Get(volcano.color, terrainA.color, terrainB.color, placer.Rotation), ScaleMode.ScaleToFit);
+
+            GUILayout.Label($"{Swatch(volcano)} {volcano.name}   {Swatch(terrainA)} {terrainA.name}   {Swatch(terrainB)} {terrainB.name}", rich);
+            GUILayout.Label(placer.HasHover
+                ? $"Lands on level <b>{placer.HoverLevel}</b>" + (placer.HoverLevel > 1 ? " (eruption)" : "")
+                : "Hover the island to place it", rich);
+            GUILayout.Label("R / RMB turn the tile", rich);
+            GUILayout.EndArea();
+        }
+
+        static string Swatch(Biome biome) => $"<color=#{ColorUtility.ToHtmlStringRGB(biome.color)}>■</color>";
 
         void DrawResult()
         {
@@ -79,7 +115,7 @@ namespace Platuva.Game
                 int player = game.Ranking[rank];
                 var stock = stocks[player];
                 bool tied = rank > 0 && game.Winner != game.Ranking[rank - 1] && GameResult.Tied(stock, stocks[game.Ranking[rank - 1]]);
-                string placed = $"towers {GameResult.Placed(stock, BuildingType.Tower)}, temples {GameResult.Placed(stock, BuildingType.Temple)}, huts {GameResult.Placed(stock, BuildingType.Hut)}";
+                string placed = $"temples {GameResult.Placed(stock, BuildingType.Temple)}, towers {GameResult.Placed(stock, BuildingType.Tower)}, huts {GameResult.Placed(stock, BuildingType.Hut)}";
                 string state = stock.Eliminated ? " (out)" : tied ? " (tie)" : "";
                 GUILayout.Label($"{rank + 1}. {Colored(player, session.PlayerName(player))}  {placed}{state}", rich);
             }

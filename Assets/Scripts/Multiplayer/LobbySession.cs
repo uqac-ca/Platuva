@@ -11,6 +11,8 @@ using UnityEngine;
 namespace Platuva.Multiplayer
 {
     // Turn based room on Unity Lobby, the host owns the game state and picks up moves from player data
+    // Changes are pushed through Lobby events (websocket), polling stays as a slower fallback
+    // Every player also publishes a "live" value: what it is doing during its turn, shown to the others
     public class LobbySession : MonoBehaviour
     {
         public enum Phase { Offline, Connecting, Menu, Busy, Room, Game }
@@ -23,13 +25,23 @@ namespace Platuva.Multiplayer
         const string KeyAlive = "alive";
         const string KeyName = "name";
         const string KeyMove = "move";
+        const string KeyLive = "live";
 
         const string StateRoom = "room";
         const string StateGame = "game";
         const string HostAliveKey = "__host";
+        // Lobby values can't be empty
+        const string NoValue = "-";
+
+        public const int MinPlayers = 2;
 
         [SerializeField] int maxPlayers = 4;
+        [Tooltip("Polling while the event connection is down")]
         [SerializeField] float pollInterval = 1.2f;
+        [Tooltip("Polling while events arrive, only a safety net")]
+        [SerializeField] float eventPollInterval = 6f;
+        [Tooltip("Lobby allows about one player update per second")]
+        [SerializeField] float playerWriteInterval = 1.1f;
         [SerializeField] float aliveInterval = 8f;
         [SerializeField] float timeout = 30f;
         [SerializeField] float heartbeatInterval = 15f;
@@ -39,11 +51,16 @@ namespace Platuva.Multiplayer
         readonly List<string> moves = new List<string>();
 
         Lobby lobby;
+        ILobbyEvents events;
+        bool eventsLive;
         string originalHostId;
-        float nextPoll, nextAlive, nextHeartbeat;
+        float nextPoll, nextAlive, nextPlayerAlive, nextHeartbeat, nextPlayerWrite, nextHostTick;
         int aliveCounter;
         int pendingSeq = -1;
-        bool polling, quitting;
+        // Our move waiting to be sent (client) or appended (host), "seq:payload"
+        string pendingMove;
+        string pendingLive = "";
+        bool liveDirty, hostDirty, busy, quitting;
 
         public Phase Current { get; private set; } = Phase.Offline;
         public string Status { get; private set; } = "";
@@ -51,8 +68,11 @@ namespace Platuva.Multiplayer
         public string PlayerId => AuthenticationService.Instance.PlayerId;
         public bool IsHost => lobby != null && lobby.HostId == PlayerId;
         public string Code => lobby?.LobbyCode;
+        public string LobbyId => lobby?.Id;
         public string HostId => lobby?.HostId;
         public int MaxPlayers => maxPlayers;
+        // True while changes are pushed, false when only polling works
+        public bool Realtime => eventsLive;
         public IReadOnlyList<Player> Players => lobby?.Players ?? (IReadOnlyList<Player>)Array.Empty<Player>();
         public string TurnPlayerId => Current == Phase.Game ? GetData(KeyTurn) : null;
         public int Seq => int.TryParse(GetData(KeySeq), out int seq) ? seq : 0;
@@ -71,6 +91,7 @@ namespace Platuva.Multiplayer
         void OnDestroy()
         {
             Application.wantsToQuit -= WantsToQuit;
+            DropEvents();
             if (lobby != null) _ = LeaveRequest(lobby.Id, IsHost);
         }
 
@@ -99,18 +120,40 @@ namespace Platuva.Multiplayer
             }
         }
 
+        // One background request at a time, the most urgent first: our own data, then host work, then polling
         void Update()
         {
-            if (lobby == null || polling || Time.unscaledTime < nextPoll) return;
-            nextPoll = Time.unscaledTime + pollInterval;
-            Poll();
+            if (lobby == null || busy) return;
+            float now = Time.unscaledTime;
+
+            bool clientMove = !IsHost && pendingMove != null;
+            bool alive = !IsHost && now >= nextPlayerAlive;
+            if (now >= nextPlayerWrite && (clientMove || liveDirty || alive))
+            {
+                Background(WritePlayerAsync);
+                return;
+            }
+
+            if (IsHost && (hostDirty || pendingMove != null) && now >= nextHostTick)
+            {
+                hostDirty = false;
+                nextHostTick = now + 0.25f;
+                Background(HostTick);
+                return;
+            }
+
+            if (now >= nextPoll)
+            {
+                nextPoll = now + (eventsLive ? eventPollInterval : pollInterval);
+                Background(PollAsync);
+            }
         }
 
-        async void Poll()
+        async void Background(Func<Task> action)
         {
-            polling = true;
-            try { await Run(TickAsync); }
-            finally { polling = false; }
+            busy = true;
+            try { await Run(action); }
+            finally { busy = false; }
         }
 
 
@@ -132,8 +175,9 @@ namespace Platuva.Multiplayer
                     },
                 };
                 SetLobby(await LobbyService.Instance.CreateLobbyAsync("Platuva " + PlayerName, maxPlayers, options), true);
+                await SubscribeEvents(lobby.Id);
             }, allowWithoutLobby: true);
-            if (!ok) Current = Phase.Menu;
+            if (!ok && Current == Phase.Busy) Current = Phase.Menu;
         }
 
         public async void JoinRoom(string code)
@@ -146,13 +190,14 @@ namespace Platuva.Multiplayer
             {
                 var options = new JoinLobbyByCodeOptions { Player = MakePlayer() };
                 SetLobby(await LobbyService.Instance.JoinLobbyByCodeAsync(code, options), true);
+                await SubscribeEvents(lobby.Id);
             }, allowWithoutLobby: true);
-            if (!ok) Current = Phase.Menu;
+            if (!ok && Current == Phase.Busy) Current = Phase.Menu;
         }
 
         public async void StartGame()
         {
-            if (!IsHost || Current != Phase.Room) return;
+            if (!IsHost || Current != Phase.Room || lobby.Players.Count < MinPlayers) return;
             await Run(async () =>
             {
                 var ids = new List<string>();
@@ -166,37 +211,35 @@ namespace Platuva.Multiplayer
                         [KeyOrder] = Member(string.Join(",", ids)),
                         [KeyTurn] = Member(PlayerId),
                         [KeySeq] = Member("0"),
-                        [KeyMoves] = Member(""),
+                        [KeyMoves] = Member(NoValue),
                     },
                 };
                 SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, options));
             });
         }
 
-        public async void SubmitMove(string payload)
+        // Queued, sent as soon as the rate limit allows and retried until it goes through
+        public void SubmitMove(string payload)
         {
             if (!IsMyTurn) return;
-            int seq = Seq;
-            pendingSeq = seq;
-            bool ok = await Run(async () =>
-            {
-                if (Seq != seq || TurnPlayerId != PlayerId) return;
-                if (IsHost)
-                {
-                    var data = new Dictionary<string, DataObject>();
-                    AppendMove(data, payload);
-                    SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, new UpdateLobbyOptions { Data = data }));
-                }
-                else
-                {
-                    var options = new UpdatePlayerOptions
-                    {
-                        Data = new Dictionary<string, PlayerDataObject> { [KeyMove] = PlayerMember(seq + ":" + payload) },
-                    };
-                    SetLobby(await LobbyService.Instance.UpdatePlayerAsync(lobby.Id, PlayerId, options));
-                }
-            });
-            if (!ok && pendingSeq == seq) pendingSeq = -1;
+            pendingSeq = Seq;
+            pendingMove = pendingSeq + ":" + payload;
+        }
+
+        // What this player is doing right now, sent at most once per playerWriteInterval
+        public void SetLive(string value)
+        {
+            value ??= "";
+            if (value == pendingLive) return;
+            pendingLive = value;
+            liveDirty = true;
+        }
+
+        public string LiveOf(string playerId)
+        {
+            var player = lobby?.Players.Find(p => p.Id == playerId);
+            string value = player != null ? GetPlayerData(player, KeyLive) : null;
+            return value == NoValue ? null : value;
         }
 
         public async void Kick(string playerId)
@@ -234,21 +277,90 @@ namespace Platuva.Multiplayer
         }
 
 
-        async Task TickAsync()
+        async Task SubscribeEvents(string lobbyId)
+        {
+            var callbacks = new LobbyEventCallbacks();
+            callbacks.LobbyChanged += changes => OnLobbyChanged(lobbyId, changes);
+            callbacks.KickedFromLobby += () =>
+            {
+                if (lobby?.Id == lobbyId) ReturnToMenu("You were removed from the room");
+            };
+            callbacks.LobbyEventConnectionStateChanged += state =>
+            {
+                eventsLive = state == LobbyEventConnectionState.Subscribed;
+                // Missed events: fetch the whole lobby again right away
+                if (state == LobbyEventConnectionState.Unsynced || state == LobbyEventConnectionState.Error) nextPoll = 0f;
+            };
+
+            try
+            {
+                var subscription = await LobbyService.Instance.SubscribeToLobbyEventsAsync(lobbyId, callbacks);
+                if (lobby?.Id == lobbyId) events = subscription;
+                else _ = Unsubscribe(subscription);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("Lobby events unavailable, polling only: " + e.Message);
+            }
+        }
+
+        void OnLobbyChanged(string lobbyId, ILobbyChanges changes)
+        {
+            if (lobby == null || lobby.Id != lobbyId) return;
+            if (changes.LobbyDeleted)
+            {
+                ReturnToMenu("The room was closed");
+                return;
+            }
+
+            changes.ApplyToLobby(lobby);
+            SetLobby(lobby);
+            // A client may have sent its move, pick it up now instead of at the next poll
+            if (IsHost) hostDirty = true;
+        }
+
+        void DropEvents()
+        {
+            var subscription = events;
+            events = null;
+            eventsLive = false;
+            if (subscription != null) _ = Unsubscribe(subscription);
+        }
+
+        static async Task Unsubscribe(ILobbyEvents subscription)
+        {
+            try { await subscription.UnsubscribeAsync(); }
+            catch (Exception e) { Debug.LogWarning("Lobby events unsubscribe failed: " + e.Message); }
+        }
+
+
+        async Task PollAsync()
         {
             SetLobby(await LobbyService.Instance.GetLobbyAsync(lobby.Id));
-            if (lobby == null) return;
+            if (lobby != null && IsHost) await HostTick();
+        }
 
-            if (IsHost) await HostTick();
-            else if (Time.unscaledTime >= nextAlive)
+        // Our player data: the move (client), the live value and the alive counter in one request
+        async Task WritePlayerAsync()
+        {
+            float now = Time.unscaledTime;
+            nextPlayerWrite = now + playerWriteInterval;
+
+            string move = IsHost ? null : pendingMove;
+            string live = pendingLive;
+            var data = new Dictionary<string, PlayerDataObject>
             {
-                nextAlive = Time.unscaledTime + aliveInterval;
-                var options = new UpdatePlayerOptions
-                {
-                    Data = new Dictionary<string, PlayerDataObject> { [KeyAlive] = PlayerMember((++aliveCounter).ToString()) },
-                };
-                SetLobby(await LobbyService.Instance.UpdatePlayerAsync(lobby.Id, PlayerId, options));
-            }
+                [KeyAlive] = PlayerMember((++aliveCounter).ToString()),
+                [KeyLive] = PlayerMember(string.IsNullOrEmpty(live) ? NoValue : live),
+            };
+            if (move != null) data[KeyMove] = PlayerMember(move);
+
+            SetLobby(await LobbyService.Instance.UpdatePlayerAsync(lobby.Id, PlayerId, new UpdatePlayerOptions { Data = data }));
+
+            // Only once it went through, a failed request is sent again
+            nextPlayerAlive = now + aliveInterval;
+            if (pendingLive == live) liveDirty = false;
+            if (pendingMove == move) pendingMove = null;
         }
 
         async Task HostTick()
@@ -269,25 +381,39 @@ namespace Platuva.Multiplayer
                 data[KeyAlive] = Member((++aliveCounter).ToString());
             }
 
+            string appended = null;
             if (Current == Phase.Game)
             {
                 string turn = GetData(KeyTurn);
                 var turnPlayer = lobby.Players.Find(p => p.Id == turn);
+                string prefix = Seq + ":";
                 if (turnPlayer == null)
                 {
                     data[KeyTurn] = Member(NextTurn(turn));
                 }
-                else if (turn != PlayerId)
+                else if (turn == PlayerId)
+                {
+                    if (pendingMove != null && pendingMove.StartsWith(prefix))
+                    {
+                        appended = pendingMove;
+                        AppendMove(data, pendingMove.Substring(prefix.Length));
+                    }
+                }
+                else
                 {
                     string move = GetPlayerData(turnPlayer, KeyMove);
-                    string prefix = Seq + ":";
                     if (move != null && move.StartsWith(prefix))
                         AppendMove(data, move.Substring(prefix.Length));
                 }
             }
+            // Ours but for a turn that is gone, drop it
+            if (pendingMove != null && appended == null && IsHost && !pendingMove.StartsWith(Seq + ":")) pendingMove = null;
 
             if (data.Count > 0)
+            {
                 SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, new UpdateLobbyOptions { Data = data }));
+                if (appended != null && pendingMove == appended) pendingMove = null;
+            }
 
             if (lobby != null && Time.unscaledTime >= nextHeartbeat)
             {
@@ -320,6 +446,8 @@ namespace Platuva.Multiplayer
         {
             if (updated == null) return;
             if (lobby == null && !joined) return;
+            // A slow request can answer after a newer event, never go back in time
+            if (!joined && updated != lobby && updated.Version < lobby.Version) return;
 
             lobby = updated;
             if (joined)
@@ -327,7 +455,11 @@ namespace Platuva.Multiplayer
                 originalHostId = lobby.HostId;
                 lastSeen.Clear();
                 pendingSeq = -1;
-                nextPoll = nextAlive = nextHeartbeat = Time.unscaledTime + pollInterval;
+                pendingMove = null;
+                pendingLive = "";
+                liveDirty = hostDirty = false;
+                nextPoll = nextAlive = nextPlayerAlive = nextHeartbeat = Time.unscaledTime + pollInterval;
+                nextPlayerWrite = nextHostTick = 0f;
             }
 
             if (!lobby.Players.Exists(p => p.Id == PlayerId))
@@ -354,7 +486,7 @@ namespace Platuva.Multiplayer
 
             moves.Clear();
             string log = GetData(KeyMoves);
-            if (!string.IsNullOrEmpty(log)) moves.AddRange(log.Split(';'));
+            if (!string.IsNullOrEmpty(log) && log != NoValue) moves.AddRange(log.Split(';'));
         }
 
         bool IsStale(string key, string value)
@@ -370,10 +502,14 @@ namespace Platuva.Multiplayer
 
         void ReturnToMenu(string reason)
         {
+            DropEvents();
             lobby = null;
             moves.Clear();
             lastSeen.Clear();
             pendingSeq = -1;
+            pendingMove = null;
+            pendingLive = "";
+            liveDirty = hostDirty = false;
             Current = Phase.Menu;
             Status = reason;
         }
@@ -410,7 +546,9 @@ namespace Platuva.Multiplayer
             switch (e.Reason)
             {
                 case LobbyExceptionReason.RateLimited:
-                    Debug.LogWarning("Lobby rate limited, retrying next poll");
+                    Debug.LogWarning("Lobby rate limited, retrying shortly");
+                    nextPlayerWrite = Mathf.Max(nextPlayerWrite, Time.unscaledTime + 2f);
+                    nextHostTick = Mathf.Max(nextHostTick, Time.unscaledTime + 2f);
                     return;
                 case LobbyExceptionReason.LobbyNotFound when lobby != null:
                     ReturnToMenu("The room was closed");

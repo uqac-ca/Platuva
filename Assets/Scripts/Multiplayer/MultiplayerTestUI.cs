@@ -1,3 +1,4 @@
+using Platuva.Core;
 using UnityEngine;
 
 namespace Platuva.Multiplayer
@@ -5,23 +6,34 @@ namespace Platuva.Multiplayer
     public class MultiplayerTestUI : MonoBehaviour
     {
         [SerializeField] LobbySession session;
-
-        static readonly Rect Panel = new Rect(10, 10, 300, 420);
+        [Tooltip("Shown at the top of the screen until a game starts")]
+        [SerializeField] Texture2D logo;
+        [SerializeField] float logoWidth = 760f;
 
         string joinCode = "";
 
-        public bool IsPointerOverPanel
-        {
-            get
-            {
-                var mouse = Input.mousePosition;
-                return Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
-            }
-        }
+        public bool IsPointerOverPanel => Hud.IsPointerOver(this);
 
         void OnGUI()
         {
-            GUILayout.BeginArea(Panel, GUI.skin.box);
+            Hud.Begin();
+            float s = Hud.Scale;
+
+            if (logo && session.Current != LobbySession.Phase.Game)
+            {
+                // Centered on the free space right of the panel, so they never overlap
+                float left = 320 * s;
+                float width = Mathf.Min(logoWidth * s, Screen.width - left - 20 * s);
+                float height = width * logo.height / logo.width;
+                float x = left + (Screen.width - left - width) * 0.5f;
+                GUI.DrawTexture(new Rect(x, 60 * s, width, height), logo, ScaleMode.ScaleToFit);
+            }
+            // Stops above the turn panel of GameHUD (190 tall at the bottom left) on short screens
+            float panelHeight = Mathf.Min(420 * s, Screen.height - 210 * s);
+            var panel = new Rect(10 * s, 10 * s, 300 * s, panelHeight);
+            Hud.Panel(this, panel);
+
+            GUILayout.BeginArea(panel, GUI.skin.box);
             switch (session.Current)
             {
                 case LobbySession.Phase.Offline:
@@ -34,49 +46,49 @@ namespace Platuva.Multiplayer
                     GUILayout.Label("Please wait...");
                     break;
                 case LobbySession.Phase.Menu:
-                    DrawMenu();
+                    DrawMenu(s);
                     break;
                 case LobbySession.Phase.Room:
                 case LobbySession.Phase.Game:
-                    DrawRoom();
+                    DrawRoom(s);
                     break;
             }
 
-            if (!string.IsNullOrEmpty(session.Status))
-            {
-                GUILayout.FlexibleSpace();
-                GUILayout.Label(session.Status);
-            }
+            GUILayout.FlexibleSpace();
+            if (!string.IsNullOrEmpty(session.Status)) GUILayout.Label(session.Status, Hud.Rich);
+
+            if (GUILayout.Button("Quit", GUILayout.Height(30 * s))) Quit();
             GUILayout.EndArea();
         }
 
-        void DrawMenu()
+        void DrawMenu(float s)
         {
             GUILayout.Label("Name");
             session.PlayerName = GUILayout.TextField(session.PlayerName ?? "", 20);
-            GUILayout.Space(10);
+            GUILayout.Space(10 * s);
 
-            if (GUILayout.Button("Create room", GUILayout.Height(30))) session.CreateRoom();
-            GUILayout.Space(10);
+            if (GUILayout.Button("Create room", GUILayout.Height(30 * s))) session.CreateRoom();
+            GUILayout.Space(10 * s);
 
             GUILayout.Label("Room code");
             GUILayout.BeginHorizontal();
             joinCode = GUILayout.TextField(joinCode, 8).ToUpperInvariant();
-            if (GUILayout.Button("Join", GUILayout.Width(60))) session.JoinRoom(joinCode);
+            if (GUILayout.Button("Join", GUILayout.Width(60 * s))) session.JoinRoom(joinCode);
             GUILayout.EndHorizontal();
         }
 
-        void DrawRoom()
+        void DrawRoom(float s)
         {
             bool game = session.Current == LobbySession.Phase.Game;
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"Room code: <b>{session.Code}</b>", Rich());
-            if (GUILayout.Button("Copy", GUILayout.Width(50))) GUIUtility.systemCopyBuffer = session.Code;
+            GUILayout.Label($"Room code: <b>{session.Code}</b>", Hud.Rich);
+            if (GUILayout.Button("Copy", GUILayout.Width(60 * s))) GUIUtility.systemCopyBuffer = session.Code;
             GUILayout.EndHorizontal();
 
-            GUILayout.Label(game ? $"In game, {session.Moves.Count} tiles placed" : $"Waiting room ({session.Players.Count}/{session.MaxPlayers})");
-            GUILayout.Space(5);
+            GUILayout.Label(game ? "In game" : $"Waiting room ({session.Players.Count}/{session.MaxPlayers})");
+            GUILayout.Label(session.Realtime ? "<color=#60d060>● live sync</color>" : "<color=#d0a040>● polling (slower)</color>", Hud.Rich);
+            GUILayout.Space(5 * s);
 
             string turn = session.TurnPlayerId;
             foreach (var player in session.Players)
@@ -86,34 +98,44 @@ namespace Platuva.Multiplayer
                 if (player.Id == session.HostId) label += " (host)";
                 if (player.Id == session.PlayerId) label += " (you)";
                 if (player.Id == turn) label = "<b>> " + label + "</b>";
-                GUILayout.Label(label, Rich());
-                if (session.IsHost && player.Id != session.PlayerId && GUILayout.Button("Kick", GUILayout.Width(50)))
+                GUILayout.Label(label, Hud.Rich);
+                if (session.IsHost && player.Id != session.PlayerId && GUILayout.Button("Kick", GUILayout.Width(60 * s)))
                     session.Kick(player.Id);
                 GUILayout.EndHorizontal();
             }
 
-            GUILayout.Space(10);
+            GUILayout.Space(10 * s);
             if (game)
             {
-                if (session.IsMyTurn) GUILayout.Label("<b>Your turn</b>\nLMB place | RMB / R rotate", Rich());
+                if (session.IsMyTurn) GUILayout.Label("<b>Your turn</b>", Hud.Rich);
                 else if (turn == session.PlayerId) GUILayout.Label("Sending move...");
                 else GUILayout.Label($"Waiting for {session.NameOf(turn)}...");
             }
             else if (session.IsHost)
             {
-                if (GUILayout.Button("Start game", GUILayout.Height(30))) session.StartGame();
+                bool enough = session.Players.Count >= LobbySession.MinPlayers;
+                GUI.enabled = enough;
+                if (GUILayout.Button("Start game", GUILayout.Height(30 * s))) session.StartGame();
+                GUI.enabled = true;
+                if (!enough) GUILayout.Label($"Need at least {LobbySession.MinPlayers} players");
             }
             else
             {
                 GUILayout.Label("Waiting for the host to start...");
             }
 
-            GUILayout.Space(10);
-            if (GUILayout.Button(session.IsHost ? "Close room" : "Leave room")) session.Leave();
+            GUILayout.Space(10 * s);
+            if (GUILayout.Button(session.IsHost ? "Close room" : "Leave room", GUILayout.Height(30 * s))) session.Leave();
         }
 
-        static GUIStyle rich;
-
-        static GUIStyle Rich() => rich ??= new GUIStyle(GUI.skin.label) { richText = true };
+        static void Quit()
+        {
+            // LobbySession leaves the room on its own before the app closes
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
     }
 }
