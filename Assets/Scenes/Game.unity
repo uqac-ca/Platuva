@@ -463,6 +463,7 @@ MonoBehaviour:
   sun: {fileID: 917732020}
   ocean: {fileID: 1396647044}
   sky: {fileID: 2100000, guid: 4370fc1b21efaa646a922c1fb7e43ab8, type: 2}
+  blurShader: {fileID: 4800000, guid: 90cd7fbf23bef0147a30a0bc6f07bfa4, type: 3}
   gameOnly:
   - {fileID: 555686572}
   sunElevation: 12
@@ -471,6 +472,9 @@ MonoBehaviour:
   pitch: 4
   bob: 0.35
   sway: 6
+  gameSeaLevel: -0.65
+  gameWaveScale: 0.4
+  gameBlur: 1
   flyTime: 1.6
 --- !u!4 &1738475417
 Transform:

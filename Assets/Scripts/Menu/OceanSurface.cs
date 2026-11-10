@@ -18,12 +18,34 @@ namespace Platuva.Menu
         [SerializeField] float snap = 2f;
         [SerializeField] float seaLevel;
 
+        static readonly int WaveScaleId = Shader.PropertyToID("_WaveScale");
+
+        MeshRenderer meshRenderer;
+        MaterialPropertyBlock block;
+        float waveScale = -1f;
+
+        public float SeaLevel
+        {
+            get => seaLevel;
+            set => seaLevel = value;
+        }
+
         void Awake()
         {
             GetComponent<MeshFilter>().sharedMesh = Build();
-            var meshRenderer = GetComponent<MeshRenderer>();
+            meshRenderer = GetComponent<MeshRenderer>();
             meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
             meshRenderer.receiveShadows = false;
+        }
+
+        // Multiplies the material wave size, 1 keeps it as set on the material
+        public void SetWaveScale(float scale)
+        {
+            if (Mathf.Approximately(scale, waveScale) || !meshRenderer) return;
+            waveScale = scale;
+            block ??= new MaterialPropertyBlock();
+            block.SetFloat(WaveScaleId, meshRenderer.sharedMaterial ? meshRenderer.sharedMaterial.GetFloat(WaveScaleId) * scale : scale);
+            meshRenderer.SetPropertyBlock(block);
         }
 
         public void Follow(Vector3 position)
