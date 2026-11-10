@@ -8,6 +8,8 @@ namespace Platuva.Game
     public interface ITurnSession
     {
         bool InGame { get; }
+        // Changes when this machine moves to another game, the board of the previous one is dropped
+        string GameId { get; }
         IReadOnlyList<string> Moves { get; }
         // Players at the start of the game, indices stay the same even if someone leaves
         int PlayerCount { get; }
@@ -19,6 +21,10 @@ namespace Platuva.Game
         string Seed { get; }
         string PlayerName(int player);
         void SubmitMove(string payload);
+        // Live view of our own turn for the other machines (LiveTurn text, empty for nothing)
+        void SetLive(string live);
+        // Live view of that player's turn, null when there is none
+        string LiveOf(int player);
     }
 
     // Everyone plays on this machine, one after the other
@@ -33,6 +39,7 @@ namespace Platuva.Game
         }
 
         public bool InGame => true;
+        public string GameId => Seed;
         public IReadOnlyList<string> Moves => moves;
         public int PlayerCount { get; }
         public int CurrentPlayer => moves.Count % PlayerCount;
@@ -40,6 +47,9 @@ namespace Platuva.Game
         public string Seed { get; }
         public string PlayerName(int player) => $"Player {player + 1}";
         public void SubmitMove(string payload) => moves.Add(payload);
+        // Everyone shares this screen, nothing to show elsewhere
+        public void SetLive(string live) { }
+        public string LiveOf(int player) => null;
     }
 
     // Online game through Unity Lobby, the host passes the turn after each move
@@ -50,6 +60,7 @@ namespace Platuva.Game
         public LobbyTurnSession(LobbySession lobby) => this.lobby = lobby;
 
         public bool InGame => lobby && lobby.Current == LobbySession.Phase.Game;
+        public string GameId => lobby ? lobby.LobbyId : null;
         public IReadOnlyList<string> Moves => lobby.Moves;
         public int PlayerCount => lobby.TurnOrder.Length;
         public int CurrentPlayer => Array.IndexOf(lobby.TurnOrder, lobby.TurnPlayerId);
@@ -63,5 +74,12 @@ namespace Platuva.Game
         }
 
         public void SubmitMove(string payload) => lobby.SubmitMove(payload);
+        public void SetLive(string live) => lobby.SetLive(live);
+
+        public string LiveOf(int player)
+        {
+            var order = lobby.TurnOrder;
+            return player >= 0 && player < order.Length ? lobby.LiveOf(order[player]) : null;
+        }
     }
 }

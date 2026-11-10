@@ -231,6 +231,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: MapCamera
       objectReference: {fileID: 0}
+    - target: {fileID: 5450004364584972405, guid: 275c1e06faa9ce9489f6358942a25498, type: 3}
+      propertyPath: far clip plane
+      value: 1200
+      objectReference: {fileID: 0}
     - target: {fileID: 8380786861213988379, guid: 275c1e06faa9ce9489f6358942a25498, type: 3}
       propertyPath: board
       value: 
@@ -240,6 +244,123 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 275c1e06faa9ce9489f6358942a25498, type: 3}
+--- !u!1 &555686572 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 8064158387884294636, guid: a69525d4cc2197246a9917820567dda5, type: 3}
+  m_PrefabInstance: {fileID: 101969735}
+  m_PrefabAsset: {fileID: 0}
+--- !u!20 &834981861 stripped
+Camera:
+  m_CorrespondingSourceObject: {fileID: 5450004364584972405, guid: 275c1e06faa9ce9489f6358942a25498, type: 3}
+  m_PrefabInstance: {fileID: 399665042}
+  m_PrefabAsset: {fileID: 0}
+--- !u!108 &917732020 stripped
+Light:
+  m_CorrespondingSourceObject: {fileID: 6675396755135960997, guid: a69525d4cc2197246a9917820567dda5, type: 3}
+  m_PrefabInstance: {fileID: 101969735}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &1396647043
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1396647047}
+  - component: {fileID: 1396647046}
+  - component: {fileID: 1396647045}
+  - component: {fileID: 1396647044}
+  m_Layer: 0
+  m_Name: Ocean
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1396647044
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1396647043}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 71d4e35d33b84404eb797d7fce831ad0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  radius: 900
+  rings: 90
+  segments: 160
+  innerSpacing: 0.35
+  snap: 2
+  seaLevel: 0
+--- !u!23 &1396647045
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1396647043}
+  m_Enabled: 1
+  m_CastShadows: 1
+  m_ReceiveShadows: 1
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: a9c545529c2547442a590de9a68c7fea, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!33 &1396647046
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1396647043}
+  m_Mesh: {fileID: 0}
+--- !u!4 &1396647047
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1396647043}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1738475417}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1465925006
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -308,6 +429,65 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 85c4c66cf97011e4ab98baf017590b42, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+--- !u!1 &1738475415
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1738475417}
+  - component: {fileID: 1738475416}
+  m_Layer: 0
+  m_Name: MenuBackdrop
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1738475416
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1738475415}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 71a315a666584d44288c377d4aa28810, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  game: {fileID: 2104554259}
+  cam: {fileID: 834981861}
+  sun: {fileID: 917732020}
+  ocean: {fileID: 1396647044}
+  sky: {fileID: 2100000, guid: 4370fc1b21efaa646a922c1fb7e43ab8, type: 2}
+  gameOnly:
+  - {fileID: 555686572}
+  sunElevation: 12
+  eyeHeight: 2.4
+  distance: 120
+  pitch: 4
+  bob: 0.35
+  sway: 6
+  flyTime: 1.6
+--- !u!4 &1738475417
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1738475415}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 1396647047}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1900636582
 GameObject:
   m_ObjectHideFlags: 0
@@ -339,6 +519,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   session: {fileID: 1900636585}
+  logo: {fileID: 2800000, guid: b4b3a5212217fae458815c13a0225fcc, type: 3}
+  logoWidth: 760
 --- !u!114 &1900636585
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -353,6 +535,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   maxPlayers: 4
   pollInterval: 1.2
+  eventPollInterval: 6
+  playerWriteInterval: 1.1
   aliveInterval: 8
   timeout: 30
   heartbeatInterval: 15
@@ -425,10 +609,9 @@ MonoBehaviour:
   settlements: {fileID: 2104554263}
   builder: {fileID: 2104554261}
   tilePlacer: {fileID: 2104554260}
-  localGame: 1
+  localGame: 0
   localPlayers: 2
   lobby: {fileID: 1900636585}
-  lobbyUi: {fileID: 1900636584}
 --- !u!114 &2104554260
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -464,10 +647,8 @@ MonoBehaviour:
   view: {fileID: 2104554262}
   cam: {fileID: 0}
   ghostMaterial: {fileID: 2100000, guid: f761f509a890b5541867af835a32dc1f, type: 2}
-  ghostAlpha: 0.6
-  blockedAlpha: 0.2
-  invalidColor: {r: 1, g: 0.15, b: 0.15, a: 0.7}
-  refusedTime: 0.5
+  ghostAlpha: 0.85
+  invalidColor: {r: 1, g: 0.15, b: 0.15, a: 0.8}
 --- !u!114 &2104554262
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -520,3 +701,4 @@ SceneRoots:
   - {fileID: 399665042}
   - {fileID: 1900636586}
   - {fileID: 2104554264}
+  - {fileID: 1738475417}
