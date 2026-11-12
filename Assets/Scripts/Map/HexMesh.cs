@@ -29,6 +29,29 @@ namespace Platuva.Map
             return mesh;
         }
 
+        // Flat hexagon outline on y = 0 facing up, width measured inward from the corners
+        public static Mesh Ring(float radius, float width)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            for (int i = 0; i < 6; i++)
+            {
+                Vector3 a = Corner(radius, i);
+                Vector3 b = Corner(radius, i + 1);
+                Vector3 innerA = Corner(radius - width, i);
+                Vector3 innerB = Corner(radius - width, i + 1);
+                AddTri(verts, tris, innerA, b, a);
+                AddTri(verts, tris, innerA, innerB, b);
+            }
+
+            var mesh = new Mesh { name = "HexRing" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         // Pointy top corners, counter clockwise from above starting at 30 degrees
         public static Vector3 Corner(float radius, int i)
         {

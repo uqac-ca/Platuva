@@ -8,16 +8,19 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Bootstrap.unity
     guid: dd9ee70c56b0add4dac01dc22bcad389
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/MapTest.unity
     guid: 8bcdf822381549f418af34fab30cdaac
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/TerrainTest.unity
     guid: 9fb3ea84d34803848bbbba336e1bd4ab
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/MultiplayerTest.unity
     guid: 1bfbcbb0cc9da6e4cbea952a54d5a178
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/VillageTest.unity
     guid: 158c721969299a448be2c9261b6774eb
+  - enabled: 1
+    path: Assets/Scenes/Game.unity
+    guid: 5eb560430b904784ca8672e30b752746
   m_configObjects: {}

@@ -9,18 +9,24 @@ namespace Platuva.Buildings
         static readonly int ColorId = Shader.PropertyToID("_Color");
 
         [SerializeField] Settlements settlements;
-        // Purple, orange, white, black: none of them looks like a biome
-        [SerializeField] Color[] playerColors =
-        {
-            new Color(0.6f, 0.25f, 0.85f), new Color(1f, 0.5f, 0.05f),
-            new Color(0.95f, 0.95f, 0.95f), new Color(0.12f, 0.12f, 0.14f)
-        };
+        
         [SerializeField] float lift = 0.02f;
 
         Transform root;
         bool dirty = true;
 
-        public Color PlayerColor(int player) => playerColors[player % playerColors.Length];
+        public Color PlayerColor(int player)
+        {
+            if (player < 0 || player >= settlements.Stocks.Count) return UnityEngine.Color.gray;
+            return settlements.Stocks[player].Color switch
+            {
+                Buildings.PlayerColor.Purple => new UnityEngine.Color(0.6f, 0.25f, 0.85f),
+                Buildings.PlayerColor.Orange => new UnityEngine.Color(1f, 0.5f, 0.05f),
+                Buildings.PlayerColor.White => UnityEngine.Color.white,
+                Buildings.PlayerColor.Black => UnityEngine.Color.black, 
+                _ => UnityEngine.Color.white
+            };
+        }
 
         void Awake()
         {

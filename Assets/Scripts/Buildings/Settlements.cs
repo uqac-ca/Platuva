@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Platuva.Buildings
 {
-    // Huts, temples and towers on the board, with the Taluva build rules
+    // Huts, temples and towers on the board, with the Platuva build rules
     // A village is a group of neighbor hexes holding buildings of the same player
     public class Settlements : MonoBehaviour
     {
@@ -52,11 +52,28 @@ namespace Platuva.Buildings
             board.Cleared -= OnBoardCleared;
         }
 
-        public void Begin(int playerCount)
+        // No game: no buildings and no players, the stock panel hides
+        public void End()
         {
             buildings.Clear();
             stocks.Clear();
-            for (int i = 0; i < playerCount; i++) stocks.Add(new PlayerStock());
+            Changed?.Invoke();
+        }
+
+        public void Begin(int playerCount)
+        {
+            if (playerCount < 2 || playerCount > 4)
+            {
+                Debug.LogWarning("Number of player must be between 2 and 4");
+                return;
+            }
+            buildings.Clear();
+            stocks.Clear();
+            for (int i = 0; i < playerCount; i++)
+            {
+                var color = (PlayerColor)i;
+                stocks.Add(new PlayerStock(i, color));
+            }
             Changed?.Invoke();
         }
 
@@ -67,7 +84,11 @@ namespace Platuva.Buildings
             Changed?.Invoke();
         }
 
-        void OnBoardCleared() => Begin(stocks.Count);
+        void OnBoardCleared()
+        {
+            if (stocks.Count > 0) Begin(stocks.Count);
+            else End();
+        }
 
         public bool IsFree(Hex hex) =>
             board.TryGetCell(hex, out var cell) && cell.Biome != biomes.volcano && !buildings.ContainsKey(hex);
@@ -189,17 +210,15 @@ namespace Platuva.Buildings
 
             switch (move.Type)
             {
-                case BuildingType.Hut:
-                    var villages = AdjacentSettlements(player, hex);
-                    // Away from your villages a hut founds a new one, only on level 1
-                    if (villages.Count == 0)
-                    {
-                        if (board.LevelAt(hex) != 1) return false;
-                        break;
-                    }
+                case BuildingType.Hut when !move.Expand:
+                    // A single hut on level 1, anywhere: a new village, or joined to the villages it touches
+                    if (board.LevelAt(hex) != 1) return false;
+                    break;
 
-                    // Next to a village it extends it, the first one that can afford it when there are several
-                    foreach (var settlement in villages)
+                case BuildingType.Hut:
+                    // Expansion of a village touching the hex over the terrain of the hex,
+                    // the first village that can afford it when the hex touches several
+                    foreach (var settlement in AdjacentSettlements(player, hex))
                     {
                         var area = ExtensionTargets(settlement, board.Cells[hex].Biome);
                         if (HutCost(area) > stock.Huts) continue;
@@ -242,6 +261,7 @@ namespace Platuva.Buildings
             foreach (var hex in board.Cells.Keys)
             {
                 if (!IsFree(hex)) continue;
+                if (TryResolve(player, BuildMove.Expansion(hex), out _)) return true;
                 for (int type = 0; type <= (int)BuildingType.Tower; type++)
                     if (TryResolve(player, new BuildMove((BuildingType)type, hex), out _)) return true;
             }

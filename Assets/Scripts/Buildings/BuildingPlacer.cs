@@ -1,23 +1,27 @@
 using System;
 using System.Collections.Generic;
-using Platuva.CameraControl;
+using Platuva.Core;
 using Platuva.Map;
 using UnityEngine;
 
 namespace Platuva.Buildings
 {
     // Picks the build of a turn: the game loop calls Begin after the tile, then applies or sends what comes out of Chosen
-    // The wheel picks the building while it is active, so the camera does not zoom meanwhile
+    // 1-4 or the panel buttons pick the build action, the wheel always stays on the camera zoom
     public class BuildingPlacer : MonoBehaviour
     {
         const float PanelWidth = 320f;
-        const int TypeCount = (int)BuildingType.Tower + 1;
+        // The four build actions of the rules, in key order 1-4
+        const int ActionCount = 4;
+        const int ExpandAction = 1;
 
-        static readonly string[] TypeNames = { "Hut", "Temple", "Tower" };
-        static readonly string[] TypeHints =
+        static readonly string[] ActionNames = { "Hut", "Expand", "Temple", "Tower" };
+        static readonly BuildingType[] ActionTypes = { BuildingType.Hut, BuildingType.Hut, BuildingType.Temple, BuildingType.Tower };
+        static readonly string[] ActionHints =
         {
-            "Next to your village: extends it over that terrain (as many huts per hex as its level). Elsewhere: new village on level 1",
-            "Next to your village of 3+ hexes that has no temple",
+            "One hut on any free level 1 hex: a new village",
+            "Pick a hex next to your village: every free hex of that terrain touching the village gets huts (as many per hex as its level)",
+            "Next to your village of 3+ hexes that has no temple, any level",
             "Level 3+ hex next to your village that has no tower"
         };
 
@@ -25,33 +29,23 @@ namespace Platuva.Buildings
         [SerializeField] BuildingView view;
         [SerializeField] Camera cam;
         [SerializeField] Material ghostMaterial;
-        [SerializeField] float ghostAlpha = 0.6f;
-        [Tooltip("Ghost alpha on a hex where the building is not allowed")]
-        [SerializeField] float blockedAlpha = 0.2f;
-        [SerializeField] Color invalidColor = new Color(1f, 0.15f, 0.15f, 0.7f);
-        [Tooltip("How long the ghost stays red after clicking where it is not allowed")]
-        [SerializeField] float refusedTime = 0.5f;
+        [SerializeField] float ghostAlpha = 0.85f;
+        [Tooltip("Ghost color where the build is not allowed, shown as soon as it is hovered")]
+        [SerializeField] Color invalidColor = new Color(1f, 0.15f, 0.15f, 0.8f);
 
         readonly List<GameObject> ghosts = new List<GameObject>();
-        BuildingType selected;
+        int selected;
         Hex shownHex;
-        bool shown, dirty, refused;
-        float refusedUntil;
+        bool shown, dirty;
 
         public event Action<BuildMove> Chosen;
         public bool Active { get; private set; }
         public int Player { get; private set; }
+        // Allowed build under the mouse while active, published live to the other players
+        public bool HasHover { get; private set; }
+        public BuildMove HoverMove { get; private set; }
 
-        Rect Panel => new Rect(Screen.width - PanelWidth - 10, 10, PanelWidth, 120 + 22 * settlements.PlayerCount);
-
-        public bool IsPointerOverPanel
-        {
-            get
-            {
-                var mouse = Input.mousePosition;
-                return Panel.Contains(new Vector2(mouse.x, Screen.height - mouse.y));
-            }
-        }
+        public bool IsPointerOverPanel => Hud.IsPointerOver(this);
 
         void Start()
         {
@@ -78,13 +72,31 @@ namespace Platuva.Buildings
         public void End()
         {
             Active = false;
+            HasHover = false;
             ClearGhosts();
-            MapCamera.ScrollCaptured = false;
         }
 
-        void Select(BuildingType type)
+        // Ghosts of another player's hovered build, only while we are not building
+        public void ShowRemote(int player, BuildMove move)
         {
-            selected = type;
+            if (Active) return;
+            if (!settlements.TryResolve(player, move, out var targets))
+            {
+                ClearGhosts();
+                return;
+            }
+            Player = player;
+            ShowGhosts(move, true, targets);
+        }
+
+        public void HideRemote()
+        {
+            if (!Active) ClearGhosts();
+        }
+
+        void Select(int action)
+        {
+            selected = action;
             dirty = true;
         }
 
@@ -92,48 +104,33 @@ namespace Platuva.Buildings
         {
             if (!Active) return;
 
-            // Shift gives the wheel back to the camera zoom
-            bool zoom = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            MapCamera.ScrollCaptured = !zoom;
-            float scroll = Input.mouseScrollDelta.y;
-            if (scroll != 0f && !zoom) Select((BuildingType)(((int)selected + (scroll > 0f ? -1 : 1) + TypeCount) % TypeCount));
-            for (int i = 0; i < TypeCount; i++)
-                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select((BuildingType)i);
+            for (int i = 0; i < ActionCount; i++)
+                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
 
             var board = settlements.Board;
-            if (IsPointerOverPanel || !board.TryGetHex(cam.ScreenPointToRay(Input.mousePosition), out var hex))
+            HasHover = false;
+            if (Hud.PointerOverUi || !board.TryGetHex(cam.ScreenPointToRay(Input.mousePosition), out var hex))
             {
                 ClearGhosts();
                 return;
             }
 
-            var move = new BuildMove(selected, hex);
+            var move = new BuildMove(ActionTypes[selected], hex, selected == ExpandAction);
             bool valid = settlements.TryResolve(Player, move, out var targets);
+            HasHover = valid;
+            HoverMove = move;
 
-            if (refused && (Time.time >= refusedUntil || !hex.Equals(shownHex)))
+            if (valid && Input.GetMouseButtonDown(0))
             {
-                refused = false;
-                dirty = true;
-            }
-
-            if (Input.GetMouseButtonDown(0))
-            {
-                if (valid)
-                {
-                    End();
-                    Chosen?.Invoke(move);
-                    return;
-                }
-                // Refused click: the ghost turns red for a moment
-                refused = true;
-                refusedUntil = Time.time + refusedTime;
-                dirty = true;
+                End();
+                Chosen?.Invoke(move);
+                return;
             }
 
             if (dirty || !shown || !hex.Equals(shownHex)) ShowGhosts(move, valid, targets);
         }
 
-        // Every hex the move would build on, or a faint shape on the hovered hex when it is not allowed, red after a click
+        // Every hex the move would build on, or a red shape on the hovered hex when it is not allowed
         void ShowGhosts(BuildMove move, bool valid, List<Hex> targets)
         {
             ClearGhosts();
@@ -149,8 +146,8 @@ namespace Platuva.Buildings
             }
 
             var color = view.PlayerColor(Player);
-            color.a = valid ? ghostAlpha : blockedAlpha;
-            if (!valid && refused) color = invalidColor;
+            color.a = ghostAlpha;
+            if (!valid) color = invalidColor;
             foreach (var target in targets)
             {
                 int count = move.Type == BuildingType.Hut ? Mathf.Max(1, board.LevelAt(target)) : 1;
@@ -171,7 +168,13 @@ namespace Platuva.Buildings
         {
             if (settlements.PlayerCount == 0) return;
 
-            GUILayout.BeginArea(Panel, GUI.skin.box);
+            Hud.Begin();
+            float s = Hud.Scale;
+            float width = PanelWidth * s;
+            var panel = new Rect(Screen.width - width - 10 * s, 10 * s, width, (150 + 24 * settlements.PlayerCount) * s);
+            Hud.Panel(this, panel);
+
+            GUILayout.BeginArea(panel, GUI.skin.box);
             for (int i = 0; i < settlements.PlayerCount; i++)
             {
                 var stock = settlements.Stocks[i];
@@ -190,14 +193,14 @@ namespace Platuva.Buildings
             else if (Active)
             {
                 GUILayout.BeginHorizontal();
-                for (int i = 0; i < TypeCount; i++)
+                for (int i = 0; i < ActionCount; i++)
                 {
-                    bool isSelected = (int)selected == i;
-                    if (GUILayout.Toggle(isSelected, TypeNames[i], GUI.skin.button) && !isSelected) Select((BuildingType)i);
+                    bool isSelected = selected == i;
+                    if (GUILayout.Toggle(isSelected, ActionNames[i], GUI.skin.button) && !isSelected) Select(i);
                 }
                 GUILayout.EndHorizontal();
-                GUILayout.Label("Wheel or 1-3 to pick, LMB to build, Shift + wheel to zoom");
-                GUILayout.Label(TypeHints[(int)selected]);
+                GUILayout.Label("1-4 or buttons to pick, LMB to build", Hud.Rich);
+                GUILayout.Label(ActionHints[selected], Hud.Rich);
             }
             GUILayout.EndArea();
         }

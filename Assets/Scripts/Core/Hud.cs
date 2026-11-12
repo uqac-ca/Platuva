@@ -1,0 +1,112 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Platuva.Core
+{
+    // Shared helpers for the IMGUI panels
+    // Scale: sizes are written for a 1920x1080 screen and multiplied by Scale, the skin fonts follow so text stays sharp
+    // Panels: every panel reports its rect while drawn, world input checks PointerOverUi so clicks don't go through the UI
+    public static class Hud
+    {
+        const int DefaultFontSize = 13;
+
+        static readonly Dictionary<object, (Rect rect, int frame)> panels = new Dictionary<object, (Rect, int)>();
+
+        static GUISkin baseSkin, skin;
+        static GUIStyle rich;
+        static float skinScale;
+
+        public static float Scale
+        {
+            get
+            {
+                // Follows the game resolution, not the monitor dpi: the layout keeps its 1080p proportions
+                // at any size, so panels never outgrow the view (small editor Game view on a high dpi monitor)
+                float fit = Mathf.Min(Screen.height / 1080f, Screen.width / 1920f);
+                // 0.05 steps keep font sizes stable while the window is resized, below 0.75 text gets unreadable
+                return Mathf.Clamp(Mathf.Round(fit * 20f) / 20f, 0.75f, 4f);
+            }
+        }
+
+        // Label with rich text and word wrap, scaled like the skin
+        public static GUIStyle Rich => rich;
+
+        // Call first in OnGUI: applies the scaled skin
+        public static void Begin()
+        {
+            float scale = Scale;
+            if (!skin || skinScale != scale)
+            {
+                if (!baseSkin) baseSkin = GUI.skin;
+                if (skin) Object.Destroy(skin);
+                skin = BuildSkin(baseSkin, scale);
+                skinScale = scale;
+                rich = new GUIStyle(skin.label) { richText = true, wordWrap = true };
+            }
+            GUI.skin = skin;
+        }
+
+        // Call while drawing a panel, in screen pixels with a top left origin like GUI rects
+        public static void Panel(object owner, Rect rect) => panels[owner] = (rect, Time.frameCount);
+
+        public static bool IsPointerOver(object owner) =>
+            panels.TryGetValue(owner, out var panel) && Fresh(panel.frame) && panel.rect.Contains(MouseGui);
+
+        public static bool PointerOverUi
+        {
+            get
+            {
+                var mouse = MouseGui;
+                foreach (var panel in panels.Values)
+                    if (Fresh(panel.frame) && panel.rect.Contains(mouse)) return true;
+                return false;
+            }
+        }
+
+        static Vector2 MouseGui => new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+
+        // A panel that stopped drawing (hidden, disabled) no longer blocks
+        static bool Fresh(int frame) => Time.frameCount - frame <= 1;
+
+        static GUISkin BuildSkin(GUISkin source, float scale)
+        {
+            var result = Object.Instantiate(source);
+            result.hideFlags = HideFlags.HideAndDontSave;
+            result.box = ScaleStyle(source.box, scale);
+            result.button = ScaleStyle(source.button, scale);
+            result.toggle = ScaleStyle(source.toggle, scale);
+            result.label = ScaleStyle(source.label, scale);
+            result.textField = ScaleStyle(source.textField, scale);
+            result.textArea = ScaleStyle(source.textArea, scale);
+            result.window = ScaleStyle(source.window, scale);
+            result.horizontalSlider = ScaleStyle(source.horizontalSlider, scale);
+            result.horizontalSliderThumb = ScaleStyle(source.horizontalSliderThumb, scale);
+            result.verticalSlider = ScaleStyle(source.verticalSlider, scale);
+            result.verticalSliderThumb = ScaleStyle(source.verticalSliderThumb, scale);
+            result.horizontalScrollbar = ScaleStyle(source.horizontalScrollbar, scale);
+            result.horizontalScrollbarThumb = ScaleStyle(source.horizontalScrollbarThumb, scale);
+            result.verticalScrollbar = ScaleStyle(source.verticalScrollbar, scale);
+            result.verticalScrollbarThumb = ScaleStyle(source.verticalScrollbarThumb, scale);
+            result.scrollView = ScaleStyle(source.scrollView, scale);
+            return result;
+        }
+
+        static GUIStyle ScaleStyle(GUIStyle source, float scale)
+        {
+            return new GUIStyle(source)
+            {
+                fontSize = Mathf.RoundToInt((source.fontSize > 0 ? source.fontSize : DefaultFontSize) * scale),
+                padding = ScaleOffset(source.padding, scale),
+                margin = ScaleOffset(source.margin, scale),
+                overflow = ScaleOffset(source.overflow, scale),
+                fixedWidth = source.fixedWidth * scale,
+                fixedHeight = source.fixedHeight * scale,
+                contentOffset = source.contentOffset * scale,
+            };
+        }
+
+        static RectOffset ScaleOffset(RectOffset offset, float scale) => new RectOffset(
+            Mathf.RoundToInt(offset.left * scale), Mathf.RoundToInt(offset.right * scale),
+            Mathf.RoundToInt(offset.top * scale), Mathf.RoundToInt(offset.bottom * scale));
+    }
+}

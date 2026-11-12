@@ -1,0 +1,423 @@
+using System.Collections.Generic;
+using Platuva.Buildings;
+using Platuva.Core;
+using Platuva.Map;
+using Platuva.Multiplayer;
+using UnityEngine;
+
+namespace Platuva.Game
+{
+    // Ties the turn together: draw a tile, place it, build, send the move, next player
+    // Every client replays the same move log on its own board, so all boards stay identical
+    // During its own turn a client shows the tile and the build on the board before sending, a placed tile is final
+    // The other clients see that turn live: ghost of the hovered tile, then the placed tile, then ghosts of the hovered build
+    // Outside a game the board is hidden and empty
+    public class GameLoop : MonoBehaviour
+    {
+        public enum Phase { NotStarted, Waiting, Tile, Build, Sending, Over }
+
+        [Header("Board")]
+        [SerializeField] Board board;
+        [SerializeField] Tile tilePrefab;
+        [SerializeField] BiomeSet biomes;
+
+        [Header("Turn parts")]
+        [SerializeField] Settlements settlements;
+        [SerializeField] BuildingPlacer builder;
+        [SerializeField] TileTurnPlacer tilePlacer;
+
+        [Header("Session")]
+        [Tooltip("Everyone plays on this machine, no network")]
+        [SerializeField] bool localGame;
+        [SerializeField, Range(2, 4)] int localPlayers = 2;
+        [Tooltip("Only for online games")]
+        [SerializeField] LobbySession lobby;
+
+        ITurnSession session;
+        TileDeck deck;
+        TileRules rules;
+        int applied, drawn, myPlayer;
+        float sentAt;
+
+        // Tile on the board that is not in the log yet: ours, or the one the current player placed (seen live)
+        bool overlayTile;
+        int overlayPlayer;
+        Hex overlayOrigin;
+        int overlayRotation;
+        // Our sent move, its build is already on the board too
+        string overlayMove;
+        // Live text of the other player last shown
+        string shownLive;
+        string gameId;
+
+        public Phase Current { get; private set; } = Phase.NotStarted;
+        public bool IsLocal => localGame;
+        public ITurnSession Session => session;
+        public Settlements Settlements => settlements;
+        public int TilesLeft => deck?.Remaining(drawn) ?? 0;
+        public int TurnPlayer => session?.CurrentPlayer ?? -1;
+        public string TileRefusal => tilePlacer.Reason;
+        public TileTurnPlacer TilePlacer => tilePlacer;
+
+        // The tile this machine has to place right now
+        public bool TryGetMyTile(out Biome volcano, out Biome terrainA, out Biome terrainB)
+        {
+            volcano = terrainA = terrainB = null;
+            if (Current != Phase.Tile || deck == null || !deck.TryGet(drawn, out var face)) return false;
+            volcano = biomes.volcano;
+            terrainA = biomes[face.TerrainA];
+            terrainB = biomes[face.TerrainB];
+            return true;
+        }
+        public int Winner { get; private set; } = -1;
+        public List<int> Ranking { get; private set; } = new List<int>();
+        // Why the game can't start, null when fine
+        public string Problem { get; private set; }
+
+        void Awake()
+        {
+            session = CreateSession();
+        }
+
+        ITurnSession CreateSession() => localGame ? new LocalSession(localPlayers) : (ITurnSession)new LobbyTurnSession(lobby);
+
+        void OnEnable()
+        {
+            tilePlacer.Chosen += OnTileChosen;
+            builder.Chosen += OnBuildChosen;
+        }
+
+        void OnDisable()
+        {
+            tilePlacer.Chosen -= OnTileChosen;
+            builder.Chosen -= OnBuildChosen;
+        }
+
+        // Local games only, online games restart from the lobby
+        public void Restart()
+        {
+            if (!localGame) return;
+            StopGame();
+            session = new LocalSession(localPlayers);
+        }
+
+        void Update()
+        {
+            // Lost when scripts recompile during play mode, Awake does not run again
+            session ??= CreateSession();
+            bool inGame = session.InGame;
+            // Left, kicked, or already in another room: drop everything from the old game
+            if (Current != Phase.NotStarted && (!inGame || session.GameId != gameId)) StopGame();
+            if (board.gameObject.activeSelf != inGame) board.gameObject.SetActive(inGame);
+            if (!inGame)
+            {
+                Problem = null;
+                return;
+            }
+
+            if (Current == Phase.NotStarted && !StartGame()) return;
+
+            Sync();
+            switch (Current)
+            {
+                case Phase.Waiting:
+                    if (session.IsMyTurn) BeginMyTurn();
+                    else ShowOtherTurn();
+                    break;
+
+                case Phase.Tile:
+                    session.SetLive(tilePlacer.HasHover
+                        ? LiveTurn.Hover(applied, tilePlacer.HoverOrigin, tilePlacer.HoverRotation).ToString()
+                        : "");
+                    break;
+
+                case Phase.Build:
+                    session.SetLive((builder.HasHover
+                        ? LiveTurn.Placed(applied, overlayOrigin, overlayRotation, builder.HoverMove)
+                        : LiveTurn.Placed(applied, overlayOrigin, overlayRotation)).ToString());
+                    break;
+
+                case Phase.Sending:
+                    // The session gave the turn back without the move: it was refused, play the turn again
+                    if (session.IsMyTurn && Time.time - sentAt > 1f) Rebuild();
+                    break;
+            }
+        }
+
+        bool StartGame()
+        {
+            int players = session.PlayerCount;
+            if (players < 2 || players > 4)
+            {
+                Problem = $"Platuva needs 2 to 4 players, this game has {players}";
+                return false;
+            }
+            if (!board || !tilePrefab || !biomes || !settlements || !builder || !tilePlacer)
+            {
+                Problem = "GameLoop has empty fields in the Inspector";
+                return false;
+            }
+
+            Problem = null;
+            gameId = session.GameId;
+            deck = new TileDeck(biomes.terrains.Length, TileDeck.SeedFrom(session.Seed));
+            rules = new TileRules(board, biomes.volcano, settlements);
+            Rebuild();
+            return true;
+        }
+
+        void StopGame()
+        {
+            tilePlacer.End();
+            builder.End();
+            board.Clear();
+            settlements.End();
+            deck = null;
+            rules = null;
+            gameId = null;
+            ClearOverlay();
+            applied = drawn = 0;
+            Winner = -1;
+            Ranking.Clear();
+            Problem = null;
+            Current = Phase.NotStarted;
+        }
+
+        // Clears the board and replays the whole log
+        void Rebuild()
+        {
+            tilePlacer.End();
+            builder.End();
+            board.Clear();
+            settlements.Begin(session.PlayerCount);
+            applied = drawn = 0;
+            ClearOverlay();
+            Current = Phase.Waiting;
+
+            var moves = session.Moves;
+            for (; applied < moves.Count; applied++) ApplyMove(moves[applied]);
+            CheckEnd();
+        }
+
+        void Sync()
+        {
+            var moves = session.Moves;
+            if (moves.Count == applied) return;
+            if (moves.Count < applied)
+            {
+                Rebuild();
+                return;
+            }
+
+            if (overlayTile)
+            {
+                // The tile shown ahead must be the one of the next move, else replay the log
+                string text = moves[applied];
+                bool same = TurnMove.TryParse(text, out var move) && !move.IsPass && move.Player == overlayPlayer
+                            && move.Origin.Equals(overlayOrigin) && move.Rotation == overlayRotation
+                            && (overlayMove == null || overlayMove == text);
+                if (!same)
+                {
+                    Rebuild();
+                    return;
+                }
+
+                // Already on the board, only the build of another player is left
+                bool buildDone = overlayMove != null;
+                ClearOverlay();
+                drawn++;
+                if (!buildDone) ApplyBuild(move);
+                applied++;
+            }
+
+            // A move arriving while we play means the turn moved on without us
+            if (Current == Phase.Tile) tilePlacer.End();
+            if (Current == Phase.Build) builder.End();
+            HideOtherTurn();
+
+            for (; applied < moves.Count; applied++) ApplyMove(moves[applied]);
+            if (Current != Phase.Over) Current = Phase.Waiting;
+            CheckEnd();
+        }
+
+        void ApplyMove(string text)
+        {
+            if (!TurnMove.TryParse(text, out var move) || move.Player >= session.PlayerCount)
+            {
+                Debug.LogWarning($"Invalid move '{text}'");
+                return;
+            }
+            if (move.IsPass) return;
+
+            if (!deck.TryGet(drawn, out var face))
+            {
+                Debug.LogWarning($"Move '{text}' played after the last tile");
+                return;
+            }
+            // Same check on every client, so a bad move is skipped everywhere
+            if (!rules.IsValid(move.Origin, move.Rotation, out var reason))
+            {
+                Debug.LogWarning($"Move '{text}' refused: {reason}");
+                return;
+            }
+
+            drawn++;
+            PlaceTile(face, move.Origin, move.Rotation);
+            ApplyBuild(move);
+        }
+
+        void ApplyBuild(TurnMove move)
+        {
+            if (!move.HasBuild) settlements.Eliminate(move.Player);
+            else if (!settlements.Apply(move.Player, move.Build)) Debug.LogWarning($"Build '{move}' refused");
+        }
+
+        void PlaceTile(TileDeck.Face face, Hex origin, int rotation)
+        {
+            var tile = Instantiate(tilePrefab);
+            tile.SetBiomes(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB]);
+            board.Place(tile, origin, rotation);
+        }
+
+        void BeginMyTurn()
+        {
+            int player = session.CurrentPlayer;
+            if (player < 0 || player >= settlements.PlayerCount) return;
+
+            if (settlements.Stocks[player].Eliminated)
+            {
+                Submit(TurnMove.Pass(player));
+                return;
+            }
+            if (!deck.TryGet(drawn, out var face)) return;
+
+            myPlayer = player;
+            HideOtherTurn();
+            tilePlacer.Begin(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB], rules, () => Hud.PointerOverUi);
+            Current = Phase.Tile;
+        }
+
+        void OnTileChosen(Hex origin, int rotation)
+        {
+            if (Current != Phase.Tile || !deck.TryGet(drawn, out var face)) return;
+
+            PlaceTile(face, origin, rotation);
+            SetOverlay(myPlayer, origin, rotation);
+
+            if (settlements.CanBuildAnything(myPlayer))
+            {
+                builder.Begin(myPlayer);
+                Current = Phase.Build;
+            }
+            else
+            {
+                SubmitWithTile(TurnMove.TileOnly(myPlayer, origin, rotation));
+            }
+        }
+
+        void OnBuildChosen(BuildMove build)
+        {
+            if (Current != Phase.Build) return;
+            SubmitWithTile(TurnMove.TileAndBuild(myPlayer, overlayOrigin, overlayRotation, build));
+        }
+
+        // The build goes on our board right away, no waiting for the move to come back from the session
+        void SubmitWithTile(TurnMove move)
+        {
+            ApplyBuild(move);
+            overlayMove = move.ToString();
+            // The others keep seeing the final tile and build until the move lands in the log
+            session.SetLive((move.HasBuild
+                ? LiveTurn.Placed(applied, move.Origin, move.Rotation, move.Build)
+                : LiveTurn.Placed(applied, move.Origin, move.Rotation)).ToString());
+            Submit(move);
+        }
+
+        void Submit(TurnMove move)
+        {
+            sentAt = Time.time;
+            Current = Phase.Sending;
+            session.SubmitMove(move.ToString());
+        }
+
+        void SetOverlay(int player, Hex origin, int rotation)
+        {
+            overlayTile = true;
+            overlayPlayer = player;
+            overlayOrigin = origin;
+            overlayRotation = rotation;
+            overlayMove = null;
+        }
+
+        void ClearOverlay()
+        {
+            overlayTile = false;
+            overlayMove = null;
+            shownLive = null;
+        }
+
+        // Live view of the current player's turn, only redrawn when it changes
+        void ShowOtherTurn()
+        {
+            int player = session.CurrentPlayer;
+            string text = session.LiveOf(player);
+            if (text == shownLive) return;
+            shownLive = text;
+
+            bool has = LiveTurn.TryParse(text, out var live) && live.Turn == applied;
+            // A placed tile stays until the log says otherwise, only another pose replaces it
+            if (overlayTile && has && (!live.Locked || !live.Origin.Equals(overlayOrigin) || live.Rotation != overlayRotation))
+            {
+                Rebuild();
+                return;
+            }
+
+            if (!has)
+            {
+                if (!overlayTile) tilePlacer.HideRemote();
+                return;
+            }
+
+            tilePlacer.HideRemote();
+            builder.HideRemote();
+            if (!deck.TryGet(drawn, out var face)) return;
+
+            if (!live.Locked)
+            {
+                tilePlacer.ShowRemote(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB], live.Origin, live.Rotation);
+                return;
+            }
+
+            if (!overlayTile)
+            {
+                if (!rules.IsValid(live.Origin, live.Rotation)) return;
+                PlaceTile(face, live.Origin, live.Rotation);
+                SetOverlay(player, live.Origin, live.Rotation);
+            }
+            if (live.HasBuild) builder.ShowRemote(player, live.Build);
+        }
+
+        void HideOtherTurn()
+        {
+            tilePlacer.HideRemote();
+            builder.HideRemote();
+            shownLive = null;
+        }
+
+        void CheckEnd()
+        {
+            int alive = 0;
+            foreach (var stock in settlements.Stocks)
+                if (!stock.Eliminated) alive++;
+
+            int winner = settlements.Winner;
+            if (winner < 0 && alive > 0 && deck.Remaining(drawn) > 0) return;
+
+            Winner = winner;
+            Ranking = GameResult.Ranking(settlements.Stocks, winner);
+            tilePlacer.End();
+            builder.End();
+            Current = Phase.Over;
+        }
+    }
+}
