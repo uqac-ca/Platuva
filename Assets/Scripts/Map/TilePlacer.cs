@@ -48,7 +48,7 @@ namespace Platuva.Map
 
         void OnGUI()
         {
-            GUI.Label(new Rect(10, 10, 600, 25), "LMB place | RMB / R rotate | WASD / MMB drag pan | Scroll zoom");
+            GUI.Label(new Rect(10, 10, 700, 25), $"LMB place | RMB / R rotate | {CameraControl.KeyBindings.MoveLabel} / MMB drag pan | {CameraControl.KeyBindings.TurnLabel} turn view | Scroll zoom");
         }
     }
 }

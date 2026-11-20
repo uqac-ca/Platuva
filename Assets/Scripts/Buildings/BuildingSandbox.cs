@@ -204,7 +204,7 @@ namespace Platuva.Buildings
             GUILayout.Label(HoverInfo());
 
             GUILayout.Space(6);
-            GUILayout.Label("Wheel / 1-3  building type\nLMB  build\nTab  next player\nP  player count (1-4, removes buildings)\nT  tile mode on / off\nF  refill stocks\nBackspace  remove all buildings\nG  new island\nWASD / MMB drag  move camera\nShift + wheel  zoom");
+            GUILayout.Label($"Wheel / 1-3  building type\nLMB  build\nTab  next player\nP  player count (1-4, removes buildings)\nT  tile mode on / off\nF  refill stocks\nBackspace  remove all buildings\nG  new island\n{CameraControl.KeyBindings.MoveLabel} / MMB drag  move camera\n{CameraControl.KeyBindings.TurnLabel}  turn view\nShift + wheel  zoom");
             GUILayout.EndArea();
         }
 

@@ -5,7 +5,8 @@ namespace Platuva.CameraControl
 {
     // Flies over the board. Zoom moves the camera along a bezier path,
     // so it gets lower and more tilted when close, higher and top down when far.
-    // A / E orbit around the focus, panning follows the view direction.
+    // The turn keys (see KeyBindings) orbit around the focus in 45 degree steps with their own easing,
+    // panning follows the view direction.
     [RequireComponent(typeof(Camera))]
     public class MapCamera : MonoBehaviour
     {
@@ -23,8 +24,12 @@ namespace Platuva.CameraControl
         [SerializeField] float farPanSpeed = 25f;
 
         [Header("Orbit")]
-        [Tooltip("Degrees per second while A or E is held")]
-        [SerializeField] float orbitSpeed = 120f;
+        [Tooltip("Degrees turned by one press of a turn key")]
+        [SerializeField] float orbitStep = 45f;
+        [Tooltip("Seconds one turn takes")]
+        [SerializeField] float orbitDuration = 0.6f;
+        [Tooltip("Easing of a turn")]
+        [SerializeField] CubicBezier orbitEasing = new CubicBezier(0.45f, 0f, 0.15f, 1f);
 
         [Header("Easing")]
         [SerializeField] float easeDuration = 0.45f;
@@ -42,7 +47,8 @@ namespace Platuva.CameraControl
             cam = GetComponent<Camera>();
             focus = focusFrom = focusTo = Vector3.zero;
             zoom = zoomFrom = zoomTo = startZoom;
-            focusTime = zoomTime = yawTime = easeDuration;
+            focusTime = zoomTime = easeDuration;
+            yawTime = orbitDuration;
             ApplyPose();
         }
 
@@ -55,7 +61,7 @@ namespace Platuva.CameraControl
             focusTime += Time.deltaTime;
             zoomTime += Time.deltaTime;
             yawTime += Time.deltaTime;
-            yaw = Mathf.LerpUnclamped(yawFrom, yawTo, easing.Evaluate(yawTime / easeDuration));
+            yaw = Mathf.LerpUnclamped(yawFrom, yawTo, orbitEasing.Evaluate(yawTime / orbitDuration));
             focus = Vector3.LerpUnclamped(focusFrom, focusTo, easing.Evaluate(focusTime / easeDuration));
             zoom = Mathf.LerpUnclamped(zoomFrom, zoomTo, easing.Evaluate(zoomTime / easeDuration));
             ApplyPose();
@@ -71,13 +77,18 @@ namespace Platuva.CameraControl
             zoomTime = 0f;
         }
 
+        // One press turns one step, starting from wherever the view is
         void HandleOrbit()
         {
-            float turn = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
-            if (turn == 0f) return;
+            int turn = (Input.GetKeyDown(KeyBindings.TurnRight) ? 1 : 0) - (Input.GetKeyDown(KeyBindings.TurnLeft) ? 1 : 0);
+            if (turn != 0) Turn(turn);
+        }
 
+        // 1 right, -1 left
+        public void Turn(int direction)
+        {
             yawFrom = yaw;
-            yawTo += turn * orbitSpeed * Time.deltaTime;
+            yawTo += direction * orbitStep;
             yawTime = 0f;
         }
 
@@ -85,8 +96,8 @@ namespace Platuva.CameraControl
         {
             var move = Vector3.zero;
 
-            var keys = new Vector3(Axis(KeyCode.D, KeyCode.RightArrow, KeyCode.Q, KeyCode.LeftArrow), 0f,
-                Axis(KeyCode.Z, KeyCode.W, KeyCode.UpArrow, KeyCode.S, KeyCode.DownArrow));
+            var keys = new Vector3(Axis(KeyBindings.Right, KeyCode.RightArrow, KeyBindings.Left, KeyCode.LeftArrow), 0f,
+                Axis(KeyBindings.Forward, KeyCode.UpArrow, KeyBindings.Back, KeyCode.DownArrow));
             if (keys != Vector3.zero)
                 move += keys.normalized * (Mathf.Lerp(closePanSpeed, farPanSpeed, zoomTo) * Time.deltaTime);
 
@@ -109,12 +120,9 @@ namespace Platuva.CameraControl
             focusTime = 0f;
         }
 
-        // Explicit keys instead of the Horizontal axis, which pans with A: A / E turn the view (AZERTY layout)
-        static float Axis(KeyCode right, KeyCode rightAlt, KeyCode left, KeyCode leftAlt) =>
-            (Input.GetKey(right) || Input.GetKey(rightAlt) ? 1f : 0f) - (Input.GetKey(left) || Input.GetKey(leftAlt) ? 1f : 0f);
-
-        static float Axis(KeyCode up, KeyCode upAlt, KeyCode upAlt2, KeyCode down, KeyCode downAlt) =>
-            (Input.GetKey(up) || Input.GetKey(upAlt) || Input.GetKey(upAlt2) ? 1f : 0f) - (Input.GetKey(down) || Input.GetKey(downAlt) ? 1f : 0f);
+        // Explicit keys, the Horizontal axis does not follow the layout
+        static float Axis(KeyCode positive, KeyCode positiveAlt, KeyCode negative, KeyCode negativeAlt) =>
+            (Input.GetKey(positive) || Input.GetKey(positiveAlt) ? 1f : 0f) - (Input.GetKey(negative) || Input.GetKey(negativeAlt) ? 1f : 0f);
 
         void ApplyPose()
         {
