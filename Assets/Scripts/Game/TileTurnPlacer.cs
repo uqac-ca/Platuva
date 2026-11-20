@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Platuva.Game
 {
-    // Tile phase of a turn: ghost tile under the mouse, green or red marks on the hexes it would cover
+    // Tile phase of a turn: ghost tile under the mouse, green or red outline around the hexes it would cover
     // The game loop calls Begin with the drawn tile, then gets the pose from Chosen
     public class TileTurnPlacer : MonoBehaviour
     {
@@ -18,7 +18,11 @@ namespace Platuva.Game
         [SerializeField] Color validColor = new Color(0.2f, 1f, 0.3f, 0.6f);
         [SerializeField] Color invalidColor = new Color(1f, 0.15f, 0.15f, 0.6f);
 
+        // Width of the outline
+        const float MarkWidth = 0.1f;
+
         readonly MeshRenderer[] marks = new MeshRenderer[3];
+        readonly MeshFilter[] markFilters = new MeshFilter[3];
         Tile ghost;
         TileRules rules;
         Func<bool> blocked;
@@ -87,12 +91,12 @@ namespace Platuva.Game
             ghost.name = "TileGhost";
             // Opaque like a real tile, its outline shows if the pose is allowed
 
-            var mesh = HexMesh.Prism(board.HexSize * 0.98f, 0.02f);
             for (int i = 0; i < marks.Length; i++)
             {
                 var go = new GameObject("PlacementMark");
                 go.transform.SetParent(board.transform, false);
-                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                markFilters[i] = go.AddComponent<MeshFilter>();
+                markFilters[i].sharedMesh = Tile.OutlineMesh(board.HexSize, MarkWidth, 0);
                 marks[i] = go.AddComponent<MeshRenderer>();
                 marks[i].sharedMaterial = ghostMaterial;
             }
@@ -111,7 +115,7 @@ namespace Platuva.Game
             if (!Active) return;
 
             bool overUi = blocked != null && blocked();
-            // A / E turn the camera, the tile turns with R or RMB
+            // The camera has its own keys, the tile turns with R or RMB
             if (Input.GetKeyDown(KeyCode.R) || (!overUi && Input.GetMouseButtonDown(1)))
                 rotation = (rotation + 1) % 6;
 
@@ -145,14 +149,20 @@ namespace Platuva.Game
             ghost.SetOutline(outline);
             ghost.gameObject.SetActive(true);
             ghost.SetPose(board, origin, rotation, level);
-            ghost.transform.localPosition += Vector3.up * ghostHover;
+            // Stay above the highest terrain under the ghost
+            float rise = 0f;
+            foreach (var cell in cells)
+                rise = Mathf.Max(rise, board.SurfaceY(cell) - board.LevelAt(cell) * board.TileHeight);
+            ghost.transform.localPosition += Vector3.up * (ghostHover + rise);
 
             var block = new MaterialPropertyBlock();
             block.SetColor(ColorId, valid ? validColor : invalidColor);
             for (int i = 0; i < marks.Length; i++)
             {
                 marks[i].gameObject.SetActive(true);
-                marks[i].transform.localPosition = board.ToLocal(cells[i], board.LevelAt(cells[i])) + Vector3.up * 0.01f;
+                // No lines between the three hexes
+                markFilters[i].sharedMesh = Tile.OutlineMesh(board.HexSize, MarkWidth, Tile.SharedEdges(i, rotation));
+                marks[i].transform.localPosition = board.SurfacePoint(cells[i]) + Vector3.up * 0.06f;
                 marks[i].SetPropertyBlock(block);
             }
 

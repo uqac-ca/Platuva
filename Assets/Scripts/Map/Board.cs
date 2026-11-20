@@ -21,6 +21,10 @@ namespace Platuva.Map
         [Tooltip("Must match the tile prefab hex height")]
         [SerializeField] float tileHeight = 0.3f;
         [SerializeField] Material groundMaterial;
+        [Tooltip("Width of the grid lines on the ground, 0 for none")]
+        [SerializeField] float gridLineWidth = 0.03f;
+        [Tooltip("The first tile covers this hex")]
+        [SerializeField] Color centerColor = new Color(0.93f, 0.76f, 0.28f);
 
         readonly Dictionary<Hex, Cell> cells = new Dictionary<Hex, Cell>();
         readonly List<Tile> tiles = new List<Tile>();
@@ -28,6 +32,15 @@ namespace Platuva.Map
         public event Action<Hex[]> Changed;
         public event Action<MeshRenderer> Covered;
         public event Action Cleared;
+
+        // Set by the terrain when the ground is not at the flat tile top
+        public Func<Hex, float> SurfaceHeight;
+
+        // Ground height at the middle of a hex
+        public float SurfaceY(Hex hex) =>
+            SurfaceHeight != null && cells.ContainsKey(hex) ? SurfaceHeight(hex) : LevelAt(hex) * tileHeight;
+
+        public Vector3 SurfacePoint(Hex hex) => hex.ToPosition(hexSize) + Vector3.up * SurfaceY(hex);
 
         public float HexSize => hexSize;
         public float TileHeight => tileHeight;
@@ -41,24 +54,57 @@ namespace Platuva.Map
 
         void BuildGround()
         {
-            var cell = HexMesh.Prism(hexSize * 0.92f, 0.05f);
+            const float Thickness = 0.05f;
+            var cell = HexMesh.Prism(hexSize, Thickness);
             var parts = new List<CombineInstance>();
+            var lines = new List<CombineInstance>();
+            var line = gridLineWidth > 0f ? HexMesh.Ring(hexSize, gridLineWidth) : null;
             for (int q = -radius; q <= radius; q++)
             for (int r = -radius; r <= radius; r++)
             {
                 var hex = new Hex(q, r);
-                if (!Contains(hex)) continue;
-                var matrix = Matrix4x4.Translate(hex.ToPosition(hexSize) + Vector3.down * 0.05f);
-                parts.Add(new CombineInstance { mesh = cell, transform = matrix });
+                if (!Contains(hex) || hex.Equals(new Hex(0, 0))) continue;
+                var position = hex.ToPosition(hexSize);
+                parts.Add(new CombineInstance { mesh = cell, transform = Matrix4x4.Translate(position + Vector3.down * Thickness) });
+                if (line) lines.Add(new CombineInstance { mesh = line, transform = Matrix4x4.Translate(position + Vector3.up * 0.002f) });
             }
 
-            var mesh = new Mesh { name = "BoardGround" };
+            AddGround("Ground", parts, groundMaterial);
+
+            if (line)
+            {
+                var lineMaterial = new Material(groundMaterial) { name = "GroundGrid" };
+                lineMaterial.color = Color.Lerp(groundMaterial.color, Color.black, 0.2f);
+                AddGround("GroundGrid", lines, lineMaterial);
+            }
+
+            // Raised a bit to win over the ground
+            var center = new List<CombineInstance>
+            {
+                new CombineInstance { mesh = cell, transform = Matrix4x4.Translate(Vector3.down * Thickness + Vector3.up * 0.006f) }
+            };
+            var centerMaterial = new Material(groundMaterial) { name = "GroundCenter" };
+            centerMaterial.color = centerColor;
+            AddGround("Center", center, centerMaterial);
+
+            var rim = new List<CombineInstance>
+            {
+                new CombineInstance { mesh = HexMesh.Ring(hexSize, 0.06f), transform = Matrix4x4.Translate(Vector3.up * 0.014f) }
+            };
+            var rimMaterial = new Material(groundMaterial) { name = "GroundCenterRim" };
+            rimMaterial.color = Color.Lerp(centerColor, Color.black, 0.45f);
+            AddGround("CenterRim", rim, rimMaterial);
+        }
+
+        void AddGround(string name, List<CombineInstance> parts, Material material)
+        {
+            var mesh = new Mesh { name = "Board" + name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             mesh.CombineMeshes(parts.ToArray(), true, true);
 
-            var ground = new GameObject("Ground");
-            ground.transform.SetParent(transform, false);
-            ground.AddComponent<MeshFilter>().sharedMesh = mesh;
-            ground.AddComponent<MeshRenderer>().sharedMaterial = groundMaterial;
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
 
         public bool Contains(Hex hex) => hex.Length <= radius;

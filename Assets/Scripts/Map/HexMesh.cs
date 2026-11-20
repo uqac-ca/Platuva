@@ -30,12 +30,14 @@ namespace Platuva.Map
         }
 
         // Flat hexagon outline on y = 0 facing up, width measured inward from the corners
-        public static Mesh Ring(float radius, float width)
+        // Bit i of skipEdges leaves out the edge from corner i to corner i + 1
+        public static Mesh Ring(float radius, float width, int skipEdges = 0)
         {
             var verts = new List<Vector3>();
             var tris = new List<int>();
             for (int i = 0; i < 6; i++)
             {
+                if ((skipEdges >> i & 1) != 0) continue;
                 Vector3 a = Corner(radius, i);
                 Vector3 b = Corner(radius, i + 1);
                 Vector3 innerA = Corner(radius - width, i);

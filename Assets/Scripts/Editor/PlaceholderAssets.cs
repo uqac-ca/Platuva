@@ -50,7 +50,7 @@ namespace Platuva.Editor
 
             string meshPath = Root + "/HexPrism.asset";
             if (!AssetDatabase.LoadAssetAtPath<Mesh>(meshPath))
-                AssetDatabase.CreateAsset(HexMesh.Prism(0.97f, 0.3f), meshPath);
+                AssetDatabase.CreateAsset(HexMesh.Prism(1f, 0.3f), meshPath);
 
             AssetDatabase.SaveAssets();
         }
