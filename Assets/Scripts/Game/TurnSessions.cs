@@ -25,6 +25,10 @@ namespace Platuva.Game
         void SetLive(string live);
         // Live view of that player's turn, null when there is none
         string LiveOf(int player);
+        // Seconds per turn, 0 for no timer
+        int TurnSeconds { get; }
+        // When the current turn ends (UTC), null when there is no timer running
+        DateTime? TurnEndsUtc { get; }
     }
 
     // Everyone plays on this machine, one after the other
@@ -32,11 +36,18 @@ namespace Platuva.Game
     {
         readonly List<string> moves = new List<string>();
 
-        public LocalSession(int players, string seed = null)
+        public LocalSession(int players, string seed = null, int turnSeconds = 0)
         {
             PlayerCount = players;
             Seed = seed ?? Environment.TickCount.ToString();
+            TurnSeconds = Math.Max(0, turnSeconds);
+            RestartTimer();
         }
+
+        public int TurnSeconds { get; }
+        public DateTime? TurnEndsUtc { get; private set; }
+
+        void RestartTimer() => TurnEndsUtc = TurnSeconds > 0 ? DateTime.UtcNow.AddSeconds(TurnSeconds) : (DateTime?)null;
 
         public bool InGame => true;
         public string GameId => Seed;
@@ -46,7 +57,13 @@ namespace Platuva.Game
         public bool IsMyTurn => true;
         public string Seed { get; }
         public string PlayerName(int player) => $"Player {player + 1}";
-        public void SubmitMove(string payload) => moves.Add(payload);
+        public void SubmitMove(string payload)
+        {
+            moves.Add(payload);
+            // Next player, full time again
+            RestartTimer();
+        }
+
         // Everyone shares this screen, nothing to show elsewhere
         public void SetLive(string live) { }
         public string LiveOf(int player) => null;
@@ -75,6 +92,8 @@ namespace Platuva.Game
 
         public void SubmitMove(string payload) => lobby.SubmitMove(payload);
         public void SetLive(string live) => lobby.SetLive(live);
+        public int TurnSeconds => lobby ? lobby.TurnSeconds : 0;
+        public DateTime? TurnEndsUtc => lobby ? lobby.TurnEndsUtc : null;
 
         public string LiveOf(int player)
         {

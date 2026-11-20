@@ -33,6 +33,9 @@ namespace Platuva.Multiplayer
         const string KeyMove = "move";
         const string KeyLive = "live";
         const string KeyGame = "game";
+        // Turn timer: seconds per turn, and when the current turn ends (UTC unix milliseconds, written by the host)
+        const string KeyTimer = "timer";
+        const string KeyTurnEnd = "turnEnd";
 
         const string StateRoom = "room";
         const string StateGame = "game";
@@ -41,6 +44,9 @@ namespace Platuva.Multiplayer
         const string NoValue = "-";
 
         public const int MinPlayers = 2;
+        public const int DefaultTurnSeconds = 60;
+        // Turn times the host can pick in the lobby
+        public static readonly int[] TurnTimeChoices = { 10, 30, 60, 90, 300 };
 
         [SerializeField] int maxPlayers = 4;
         [Tooltip("Polling while the event connection is down")]
@@ -52,6 +58,8 @@ namespace Platuva.Multiplayer
         [SerializeField] float aliveInterval = 8f;
         [SerializeField] float timeout = 30f;
         [SerializeField] float heartbeatInterval = 15f;
+        [Tooltip("Seconds after the end of a turn before the host plays it automatically (player gone or frozen)")]
+        [SerializeField] float turnTimeoutGrace = 4f;
 
         readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
         readonly Dictionary<string, (string value, float since)> lastSeen = new Dictionary<string, (string, float)>();
@@ -94,6 +102,20 @@ namespace Platuva.Multiplayer
         public IReadOnlyList<string> Moves => moves;
         // Player ids in turn order, fixed when the game starts
         public string[] TurnOrder => (GetData(KeyOrder) ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+
+        // Seconds per turn chosen by the host, the default when the room has none
+        public int TurnSeconds => int.TryParse(GetData(KeyTimer), out int seconds) && seconds > 0 ? seconds : DefaultTurnSeconds;
+
+        // When the current turn ends, null outside a game or before the host wrote it
+        public DateTime? TurnEndsUtc =>
+            Current == Phase.Game && long.TryParse(GetData(KeyTurnEnd), out long ms)
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime
+                : (DateTime?)null;
+
+        // The turn ended a while ago and its move never came: the host plays it instead
+        bool TurnOverdue => TurnEndsUtc is DateTime end && DateTime.UtcNow > end.AddSeconds(turnTimeoutGrace);
+
+        string NextTurnEnd() => DateTimeOffset.UtcNow.AddSeconds(TurnSeconds).ToUnixTimeMilliseconds().ToString();
 
         void Awake()
         {
@@ -154,7 +176,8 @@ namespace Platuva.Multiplayer
                 return;
             }
 
-            if (IsHost && (hostDirty || pendingMove != null) && now >= nextHostTick)
+            bool overdue = IsHost && Current == Phase.Game && TurnOverdue;
+            if (IsHost && (hostDirty || pendingMove != null || overdue) && now >= nextHostTick)
             {
                 hostDirty = false;
                 nextHostTick = now + 0.25f;
@@ -192,6 +215,7 @@ namespace Platuva.Multiplayer
                     {
                         [KeyState] = Member(StateRoom),
                         [KeyAlive] = Member("0"),
+                        [KeyTimer] = Member(DefaultTurnSeconds.ToString()),
                     },
                 };
                 SetLobby(await LobbyService.Instance.CreateLobbyAsync("Platuva " + PlayerName, maxPlayers, options), true);
@@ -233,7 +257,25 @@ namespace Platuva.Multiplayer
                         [KeyTurn] = Member(PlayerId),
                         [KeySeq] = Member("0"),
                         [KeyMoves] = Member(NoValue),
+                        // A few extra seconds on the first turn while everyone loads the Game scene
+                        [KeyTurnEnd] = Member(DateTimeOffset.UtcNow.AddSeconds(TurnSeconds + StartDelaySeconds).ToUnixTimeMilliseconds().ToString()),
                     },
+                };
+                SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, options));
+            });
+        }
+
+        const int StartDelaySeconds = 5;
+
+        // Host only, in the waiting room: seconds per turn for the next game
+        public async void SetTurnSeconds(int seconds)
+        {
+            if (!IsHost || Current != Phase.Room || seconds <= 0 || seconds == TurnSeconds) return;
+            await Run(async () =>
+            {
+                var options = new UpdateLobbyOptions
+                {
+                    Data = new Dictionary<string, DataObject> { [KeyTimer] = Member(seconds.ToString()) },
                 };
                 SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, options));
             });
@@ -431,6 +473,7 @@ namespace Platuva.Multiplayer
                 if (turnPlayer == null)
                 {
                     data[KeyTurn] = Member(NextTurn(turn));
+                    data[KeyTurnEnd] = Member(NextTurnEnd());
                 }
                 else if (turn == PlayerId)
                 {
@@ -445,6 +488,14 @@ namespace Platuva.Multiplayer
                     string move = GetPlayerData(turnPlayer, KeyMove);
                     if (move != null && move.StartsWith(prefix))
                         AppendMove(data, move.Substring(prefix.Length));
+                }
+
+                // Time is up and no move came (player gone or frozen): an automatic turn for that player,
+                // "index@auto" is resolved the same way by every client (see TurnMove and AutoTurn)
+                if (turnPlayer != null && !data.ContainsKey(KeyMoves) && TurnOverdue)
+                {
+                    int index = Array.IndexOf(TurnOrder, turn);
+                    if (index >= 0) AppendMove(data, index + "@auto");
                 }
             }
             // Ours but for a turn that is gone, drop it
@@ -469,6 +520,8 @@ namespace Platuva.Multiplayer
             data[KeyMoves] = Member(string.Join(";", log));
             data[KeySeq] = Member((Seq + 1).ToString());
             data[KeyTurn] = Member(NextTurn(GetData(KeyTurn)));
+            // The timer starts again for the next player
+            data[KeyTurnEnd] = Member(NextTurnEnd());
         }
 
         string NextTurn(string current)

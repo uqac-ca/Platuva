@@ -30,6 +30,8 @@ namespace Platuva.Game
         [Tooltip("Everyone plays on this machine, no network")]
         [SerializeField] bool localGame;
         [SerializeField, Range(2, 4)] int localPlayers = 2;
+        [Tooltip("Local only: seconds per turn, 0 for no timer (online, the host picks it in the lobby)")]
+        [SerializeField] int localTurnSeconds = 60;
         [Tooltip("Online only, found in Bootstrap when empty")]
         [SerializeField] LobbySession lobby;
         [Tooltip("Online: seconds the result stays up before returning to the lobby")]
@@ -90,7 +92,7 @@ namespace Platuva.Game
 
         ITurnSession CreateSession()
         {
-            if (localGame) return new LocalSession(localPlayers);
+            if (localGame) return new LocalSession(localPlayers, null, localTurnSeconds);
             if (!lobby) lobby = LobbySession.Instance;
             return new LobbyTurnSession(lobby);
         }
@@ -121,7 +123,7 @@ namespace Platuva.Game
         {
             if (!localGame) return;
             StopGame();
-            session = new LocalSession(localPlayers);
+            session = new LocalSession(localPlayers, null, localTurnSeconds);
         }
 
         void Update()
@@ -282,6 +284,11 @@ namespace Platuva.Game
                 return;
             }
             if (move.IsPass) return;
+            if (move.IsAuto)
+            {
+                ApplyAutoMove(move);
+                return;
+            }
 
             if (!deck.TryGet(drawn, out var face))
             {
@@ -347,6 +354,49 @@ namespace Platuva.Game
             {
                 SubmitWithTile(TurnMove.TileOnly(myPlayer, origin, rotation));
             }
+        }
+
+        // Time ran out on our turn: play the tile and the build for the player, like a normal turn
+        // Picked by AutoTurn so it is always a valid move, the player is out when nothing can be built
+        public void PlayAutoTurn()
+        {
+            if (Current == Phase.Tile)
+            {
+                if (!AutoTurn.TryChooseTile(board, rules, out var origin, out int rotation))
+                {
+                    // No pose anywhere (should not happen on a board this size): give the turn away
+                    tilePlacer.End();
+                    Submit(TurnMove.Pass(myPlayer));
+                    return;
+                }
+                tilePlacer.End();
+                // Same path as a click: the tile goes down, then the build phase starts or the player is out
+                OnTileChosen(origin, rotation);
+            }
+
+            if (Current == Phase.Build)
+            {
+                builder.End();
+                if (AutoTurn.TryChooseBuild(settlements, myPlayer, out var build)) OnBuildChosen(build);
+                else SubmitWithTile(TurnMove.TileOnly(myPlayer, overlayOrigin, overlayRotation));
+            }
+        }
+
+        // "p@auto" from the log (sent by the host for a player who did not answer): resolved here the same way on every client
+        void ApplyAutoMove(TurnMove move)
+        {
+            // A player already out only passes
+            if (move.Player >= settlements.PlayerCount || settlements.Stocks[move.Player].Eliminated) return;
+            if (!deck.TryGet(drawn, out var face) || !AutoTurn.TryChooseTile(board, rules, out var origin, out int rotation))
+            {
+                Debug.LogWarning($"Automatic turn of player {move.Player} found no tile pose");
+                return;
+            }
+
+            drawn++;
+            PlaceTile(face, origin, rotation);
+            if (AutoTurn.TryChooseBuild(settlements, move.Player, out var build)) settlements.Apply(move.Player, build);
+            else settlements.Eliminate(move.Player);
         }
 
         void OnBuildChosen(BuildMove build)

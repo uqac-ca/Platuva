@@ -113,6 +113,8 @@ namespace Platuva.Multiplayer
             }
 
             GUILayout.Space(10 * s);
+            DrawTurnTime(s, game);
+            GUILayout.Space(10 * s);
             if (game)
             {
                 if (session.IsMyTurn) GUILayout.Label("<b>Your turn</b>", Hud.Rich);
@@ -134,6 +136,33 @@ namespace Platuva.Multiplayer
 
             GUILayout.Space(10 * s);
             if (GUILayout.Button(session.IsHost ? "Close room" : "Leave room", GUILayout.Height(30 * s))) session.Leave();
+        }
+
+        // Seconds per turn: the host picks it in the waiting room, the others only see it
+        void DrawTurnTime(float s, bool game)
+        {
+            int current = session.TurnSeconds;
+            GUILayout.Label($"Turn time: <b>{TimeText(current)}</b>", Hud.Rich);
+            if (game) return;
+
+            bool canPick = session.IsHost;
+            GUILayout.BeginHorizontal();
+            foreach (int seconds in LobbySession.TurnTimeChoices)
+            {
+                GUI.enabled = canPick || seconds == current;
+                bool picked = GUILayout.Toggle(seconds == current, TimeText(seconds), GUI.skin.button, GUILayout.Height(26 * s));
+                if (canPick && picked && seconds != current) session.SetTurnSeconds(seconds);
+            }
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+        }
+
+        // 10s, 30s, 1min, 1min30, 5min
+        static string TimeText(int seconds)
+        {
+            if (seconds < 60) return seconds + "s";
+            int minutes = seconds / 60, rest = seconds % 60;
+            return rest == 0 ? minutes + "min" : $"{minutes}min{rest:00}";
         }
     }
 }

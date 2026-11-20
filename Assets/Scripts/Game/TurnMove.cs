@@ -7,23 +7,27 @@ namespace Platuva.Game
     // "p@q,r,rot|type,q,r"  tile then build
     // "p@q,r,rot|x"         tile placed but nothing could be built, the player is out
     // "p@pass"              turn of a player who is already out
+    // "p@auto"              time ran out: every client plays the same automatic turn (AutoTurn)
     // The tile biomes are not sent, every client draws the same deck
     public readonly struct TurnMove
     {
         const string PassText = "pass";
         const string NoBuildText = "x";
+        const string AutoText = "auto";
 
         public readonly int Player;
         public readonly bool IsPass;
+        public readonly bool IsAuto;
         public readonly Hex Origin;
         public readonly int Rotation;
         public readonly bool HasBuild;
         public readonly BuildMove Build;
 
-        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build)
+        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build, bool isAuto = false)
         {
             Player = player;
             IsPass = isPass;
+            IsAuto = isAuto;
             Origin = origin;
             Rotation = rotation;
             HasBuild = hasBuild;
@@ -31,6 +35,9 @@ namespace Platuva.Game
         }
 
         public static TurnMove Pass(int player) => new TurnMove(player, true, default, 0, false, default);
+
+        // Time ran out, the tile and build are picked by AutoTurn on every client
+        public static TurnMove Auto(int player) => new TurnMove(player, false, default, 0, false, default, true);
 
         public static TurnMove TileAndBuild(int player, Hex origin, int rotation, BuildMove build) =>
             new TurnMove(player, false, origin, Normalize(rotation), true, build);
@@ -44,6 +51,7 @@ namespace Platuva.Game
         public override string ToString()
         {
             if (IsPass) return $"{Player}@{PassText}";
+            if (IsAuto) return $"{Player}@{AutoText}";
             return $"{Player}@{Origin.Q},{Origin.R},{Rotation}|{(HasBuild ? Build.ToString() : NoBuildText)}";
         }
 
@@ -59,6 +67,11 @@ namespace Platuva.Game
             if (text == PassText)
             {
                 move = Pass(player);
+                return true;
+            }
+            if (text == AutoText)
+            {
+                move = Auto(player);
                 return true;
             }
 
