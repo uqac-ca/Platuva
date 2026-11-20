@@ -3,14 +3,26 @@ using UnityEngine;
 
 namespace Platuva.Buildings
 {
-    // Placeholder shapes: small cubes for huts, a domed disc for temples, a tall cylinder for towers
+    // Huts and temples use their models when assigned, else placeholder shapes. Towers are a cylinder
     public class BuildingView : MonoBehaviour
     {
         static readonly int ColorId = Shader.PropertyToID("_Color");
+        // Share of the player color mixed into textured models
+        const float ModelTint = 0.7f;
 
         [SerializeField] Settlements settlements;
-        
+
         [SerializeField] float lift = 0.02f;
+
+        [Header("Models")]
+        [Tooltip("Model of a hut, standing on y = 0 and centered. Cubes when empty")]
+        [SerializeField] GameObject hutModel;
+        [Tooltip("Width of one hut on the tile, several share the hex")]
+        [SerializeField] float hutSize = 0.3f;
+        [Tooltip("Model of a temple, standing on y = 0 and centered. Domed disc when empty")]
+        [SerializeField] GameObject templeModel;
+        [Tooltip("Width of a temple on the tile")]
+        [SerializeField] float templeSize = 0.6f;
 
         Transform root;
         bool dirty = true;
@@ -54,7 +66,7 @@ namespace Platuva.Buildings
             var board = settlements.Board;
             var shape = new GameObject(type.ToString());
             shape.transform.SetParent(parent, false);
-            shape.transform.localPosition = board.ToLocal(hex, board.LevelAt(hex)) + Vector3.up * lift;
+            shape.transform.localPosition = board.SurfacePoint(hex) + Vector3.up * lift;
 
             switch (type)
             {
@@ -64,10 +76,16 @@ namespace Platuva.Buildings
                         // Several huts share the hex in a small ring
                         float angle = i * Mathf.PI * 2f / count;
                         var offset = count == 1 ? Vector3.zero : new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.28f;
-                        Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.2f, 0.18f, 0.2f));
+                        if (hutModel) Model(shape.transform, hutModel, offset, hutSize);
+                        else Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.2f, 0.18f, 0.2f));
                     }
                     break;
                 case BuildingType.Temple:
+                    if (templeModel)
+                    {
+                        Model(shape.transform, templeModel, Vector3.zero, templeSize);
+                        break;
+                    }
                     Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.6f, 0.1f, 0.6f));
                     Part(shape.transform, PrimitiveType.Sphere, Vector3.down * 0.1f, new Vector3(0.4f, 0.4f, 0.4f));
                     break;
@@ -85,9 +103,35 @@ namespace Platuva.Buildings
             block.SetColor(ColorId, color);
             foreach (var renderer in shape.GetComponentsInChildren<MeshRenderer>())
             {
-                if (material) renderer.sharedMaterial = material;
+                if (material)
+                {
+                    // Ghost: one flat material on every slot
+                    var all = new Material[renderer.sharedMaterials.Length];
+                    for (int i = 0; i < all.Length; i++) all[i] = material;
+                    renderer.sharedMaterials = all;
+                }
+                else if (renderer.sharedMaterial && renderer.sharedMaterial.mainTexture)
+                {
+                    // Textured models keep their texture, the color is mixed in
+                    var soft = new MaterialPropertyBlock();
+                    soft.SetColor(ColorId, UnityEngine.Color.Lerp(UnityEngine.Color.white, color, ModelTint));
+                    renderer.SetPropertyBlock(soft);
+                    continue;
+                }
                 renderer.SetPropertyBlock(block);
             }
+        }
+
+        // The model is 1 unit wide with its base at the origin
+        static void Model(Transform parent, GameObject model, Vector3 bottom, float width)
+        {
+            var instance = Instantiate(model, parent);
+            instance.name = model.name;
+            instance.transform.localPosition = bottom;
+            instance.transform.localRotation = Quaternion.identity;
+            instance.transform.localScale = Vector3.one * width;
+            foreach (var collider in instance.GetComponentsInChildren<Collider>())
+                Destroy(collider);
         }
 
         // Size is the real size of the part, bottom is where it stands
