@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Volcano
   m_EditorClassIdentifier: 
   color: {r: 0.75, g: 0.2, b: 0.15, a: 1}
-  pattern: {fileID: 2800000, guid: c44b2b61834190a44a15c80409f5f6e3, type: 3}
+  pattern: {fileID: 2800000, guid: da958e79af8ce5046a36ee56922736b1, type: 3}
+  detail: {fileID: 2800000, guid: af070f2402133554f897a0c2b79b6763, type: 3}
+  isWater: 0
   heightMap: {fileID: 2800000, guid: 8baf23dea02f4c44b9547ec894635e34, type: 3}
   heightScale: 0.7
   heightOffset: 0

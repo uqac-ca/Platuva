@@ -501,7 +501,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1900636586}
-  - component: {fileID: 1900636585}
   - component: {fileID: 1900636584}
   m_Layer: 0
   m_Name: Multiplayer
@@ -522,28 +521,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7398efae1f7533b49946c5c853f0cf44, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  session: {fileID: 1900636585}
+  session: {fileID: 0}
   logo: {fileID: 2800000, guid: b4b3a5212217fae458815c13a0225fcc, type: 3}
   logoWidth: 760
---- !u!114 &1900636585
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1900636582}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e643a7aabbe624a4598a09fe029953a8, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  maxPlayers: 4
-  pollInterval: 1.2
-  eventPollInterval: 6
-  playerWriteInterval: 1.1
-  aliveInterval: 8
-  timeout: 30
-  heartbeatInterval: 15
 --- !u!4 &1900636586
 Transform:
   m_ObjectHideFlags: 0
@@ -551,6 +531,70 @@ Transform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1900636582}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &2063482847
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2063482849}
+  - component: {fileID: 2063482848}
+  m_Layer: 0
+  m_Name: Terrain
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2063482848
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2063482847}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e955a49233b974446b5fd5c5b3e2c0e4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  board: {fileID: 1465925007}
+  biomes: {fileID: 11400000, guid: 6ab04d5163cc16c42b2071c88ce4c56e, type: 2}
+  terrainMaterial: {fileID: 2100000, guid: 351b3e50d0cceba45b2e123852ae25b5, type: 2}
+  resolution: 12
+  skirtDepth: 0.3
+  waterMaterial: {fileID: 2100000, guid: b6765daaabfdedb43a394bcba7d0bedb, type: 2}
+  waterDrop: 0.07
+  lakeDepth: 0.32
+  lakeReach: 1.2
+  waterResolution: 16
+  noiseScale: 0.35
+  noiseAmplitude: 0.2
+  octaves: 3
+  levelMultipliers:
+  - 1
+  - 0.8
+  - 0.6
+  coreRadius: 0.45
+  levelBlend: 1.25
+  textureBlend: 1.05
+--- !u!4 &2063482849
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2063482847}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -574,6 +618,7 @@ GameObject:
   - component: {fileID: 2104554260}
   - component: {fileID: 2104554259}
   - component: {fileID: 2104554258}
+  - component: {fileID: 2104554265}
   m_Layer: 0
   m_Name: Game
   m_TagString: Untagged
@@ -613,9 +658,10 @@ MonoBehaviour:
   settlements: {fileID: 2104554263}
   builder: {fileID: 2104554261}
   tilePlacer: {fileID: 2104554260}
-  localGame: 0
+  localGame: 1
   localPlayers: 2
-  lobby: {fileID: 1900636585}
+  lobby: {fileID: 0}
+  returnToLobbyDelay: 20
 --- !u!114 &2104554260
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -667,6 +713,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   settlements: {fileID: 2104554263}
   lift: 0.02
+  hutModel: {fileID: 919132149155446097, guid: fce43ddf4c648914982a4a9ad4aed1ce, type: 3}
+  hutSize: 0.3
+  templeModel: {fileID: 919132149155446097, guid: f407ad0e1bfe00e41a8bb0dad9dd9737, type: 3}
+  templeSize: 0.6
 --- !u!114 &2104554263
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -696,6 +746,21 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2104554265
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2104554257}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0c2ac5da15bfde4e9f6c5121a5704ad, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  board: {fileID: 1465925007}
+  cam: {fileID: 834981861}
+  toggleKey: 9
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -706,3 +771,4 @@ SceneRoots:
   - {fileID: 1900636586}
   - {fileID: 2104554264}
   - {fileID: 1738475417}
+  - {fileID: 2063482849}

@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Lake
   m_EditorClassIdentifier: 
   color: {r: 0.3, g: 0.6, b: 0.9, a: 1}
-  pattern: {fileID: 2800000, guid: 9c8d7a3c9542dc54393a030fe9bfa76f, type: 3}
+  pattern: {fileID: 2800000, guid: 35f343f76c901ed42aabfe35522e054f, type: 3}
+  detail: {fileID: 2800000, guid: 63c02bb40f1768a4bb478a452ddd34dc, type: 3}
+  isWater: 1
   heightMap: {fileID: 0}
   heightScale: 0
   heightOffset: -0.05

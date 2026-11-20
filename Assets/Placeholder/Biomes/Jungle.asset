@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Jungle
   m_EditorClassIdentifier: 
   color: {r: 0.2, g: 0.5, b: 0.25, a: 1}
-  pattern: {fileID: 2800000, guid: 54f9c7294e63232458eebf43cf319156, type: 3}
+  pattern: {fileID: 2800000, guid: db772fb482308344180a378fedab0f9f, type: 3}
+  detail: {fileID: 2800000, guid: f33e5ecf65751c1409c1f7cf8364dd7b, type: 3}
+  isWater: 0
   heightMap: {fileID: 0}
   heightScale: 0
   heightOffset: 0.03

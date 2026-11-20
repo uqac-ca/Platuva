@@ -173,8 +173,13 @@ MonoBehaviour:
   board: {fileID: 399665043}
   biomes: {fileID: 11400000, guid: 6ab04d5163cc16c42b2071c88ce4c56e, type: 2}
   terrainMaterial: {fileID: 2100000, guid: 351b3e50d0cceba45b2e123852ae25b5, type: 2}
-  resolution: 8
+  resolution: 12
   skirtDepth: 0.3
+  waterMaterial: {fileID: 2100000, guid: b6765daaabfdedb43a394bcba7d0bedb, type: 2}
+  waterDrop: 0.07
+  lakeDepth: 0.32
+  lakeReach: 1.2
+  waterResolution: 16
   noiseScale: 0.35
   noiseAmplitude: 0.2
   octaves: 3

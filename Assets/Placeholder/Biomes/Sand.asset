@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Sand
   m_EditorClassIdentifier: 
   color: {r: 0.9, g: 0.8, b: 0.45, a: 1}
-  pattern: {fileID: 2800000, guid: d172e6cb687bee741af39ca0261cb4c9, type: 3}
+  pattern: {fileID: 2800000, guid: c115981ecd7538240a208ddbc30f62bb, type: 3}
+  detail: {fileID: 2800000, guid: 22eb3453bb18a4b4682388280659f040, type: 3}
+  isWater: 0
   heightMap: {fileID: 0}
   heightScale: 0
   heightOffset: -0.02

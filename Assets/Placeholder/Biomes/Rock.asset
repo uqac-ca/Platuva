@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Rock
   m_EditorClassIdentifier: 
   color: {r: 0.55, g: 0.55, b: 0.6, a: 1}
-  pattern: {fileID: 2800000, guid: aaacc6bbacbfa114193a6f0152ea7977, type: 3}
+  pattern: {fileID: 2800000, guid: d5617aa7f5c9a8e4ea5e7d48b50f0a02, type: 3}
+  detail: {fileID: 2800000, guid: 341d34d36a8fb9b4e9b48494888598d6, type: 3}
+  isWater: 0
   heightMap: {fileID: 2800000, guid: e5ec087363f07d841a8c69187493af2c, type: 3}
   heightScale: 0.35
   heightOffset: 0

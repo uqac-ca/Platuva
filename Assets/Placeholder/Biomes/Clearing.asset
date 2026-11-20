@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Clearing
   m_EditorClassIdentifier: 
   color: {r: 0.55, g: 0.8, b: 0.35, a: 1}
-  pattern: {fileID: 2800000, guid: 71dbab2ef00b36443a51272b08a8e9a3, type: 3}
+  pattern: {fileID: 2800000, guid: e53eb3dd9c4252741a2c58314c77b6ba, type: 3}
+  detail: {fileID: 2800000, guid: 62c77add63a031c468ff6f9b98ba6c2d, type: 3}
+  isWater: 0
   heightMap: {fileID: 0}
   heightScale: 0
   heightOffset: 0

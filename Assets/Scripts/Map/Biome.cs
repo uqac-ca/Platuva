@@ -6,8 +6,12 @@ namespace Platuva.Map
     public class Biome : ScriptableObject
     {
         public Color color = Color.white;
-        [Tooltip("Tiled in world space, all patterns must share size and format")]
+        [Tooltip("Tiled in world space, same size and format for all biomes. RGB color, alpha height")]
         public Texture2D pattern;
+        [Tooltip("Same size and format as the pattern, not sRGB. RG normal, B smoothness, A emission")]
+        public Texture2D detail;
+        [Tooltip("Cells of this biome hold water")]
+        public bool isWater;
 
         [Header("Height override (hex core only)")]
         [Tooltip("Optional grayscale map covering the hex, needs Read/Write enabled")]

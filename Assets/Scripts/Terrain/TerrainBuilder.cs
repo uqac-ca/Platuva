@@ -5,6 +5,7 @@ using UnityEngine;
 namespace Platuva.Terrain
 {
     // Replaces placed hex meshes with terrain generated from one continuous height field.
+    // Water biome cells carve a basin and get a water surface (Platuva/TerrainWater), neighbours merge into one lake.
     // Hex borders only follow the global noise and a blended level, so neighbors always match.
     // The hex core blends into the biome override (height map, offset, noise multiplier).
     public class TerrainBuilder : MonoBehaviour
@@ -12,14 +13,30 @@ namespace Platuva.Terrain
         const int MaxBiomes = 6;
         const float Sqrt3Half = 0.8660254f;
         static readonly int PatternsId = Shader.PropertyToID("_Patterns");
+        static readonly int DetailsId = Shader.PropertyToID("_Details");
+        // Where there is no water
+        const float NoWater = -1000f;
+        // Extra depth needed to hold water where a lake barely reaches
+        const float DryMargin = 0.35f;
 
         [SerializeField] Board board;
         [SerializeField] BiomeSet biomes;
         [SerializeField] Material terrainMaterial;
 
         [Header("Mesh")]
-        [SerializeField, Range(2, 16)] int resolution = 8;
+        [SerializeField, Range(2, 24)] int resolution = 12;
         [SerializeField] float skirtDepth = 0.3f;
+
+        [Header("Water")]
+        [Tooltip("Water surface material, empty for no water")]
+        [SerializeField] Material waterMaterial;
+        [Tooltip("How far the water surface lies under the top of its tile")]
+        [SerializeField] float waterDrop = 0.07f;
+        [Tooltip("Depth of the basin under the surface")]
+        [SerializeField] float lakeDepth = 0.32f;
+        [Tooltip("Reach of a water cell in hex sizes, overlapping cells merge")]
+        [SerializeField] float lakeReach = 1.2f;
+        [SerializeField, Range(4, 28)] int waterResolution = 16;
 
         [Header("Global noise")]
         [SerializeField] float noiseScale = 0.35f;
@@ -36,7 +53,14 @@ namespace Platuva.Terrain
         [Tooltip("Reach of the texture blend, in hex sizes")]
         [SerializeField] float textureBlend = 1.05f;
 
+        class WaterEntry
+        {
+            public MeshRenderer owner, renderer;
+            public Mesh mesh;
+        }
+
         readonly Dictionary<Hex, (MeshRenderer renderer, Mesh mesh)> built = new Dictionary<Hex, (MeshRenderer, Mesh)>();
+        readonly Dictionary<Hex, WaterEntry> waters = new Dictionary<Hex, WaterEntry>();
         readonly HashSet<Hex> dirty = new HashSet<Hex>();
         Material material;
         Vector2 noiseOffset;
@@ -46,6 +70,9 @@ namespace Platuva.Terrain
         readonly Vector3[] nearCenters = new Vector3[7];
         readonly int[] nearLevels = new int[7];
         readonly int[] nearBiomes = new int[7];
+        readonly bool[] nearWater = new bool[7];
+        // Water height for points no water cell reaches
+        float waterFallback = NoWater;
         Vector3 coreCenter;
         int coreLevel;
         Biome coreBiome;
@@ -55,6 +82,11 @@ namespace Platuva.Terrain
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Vector4> weightsA = new List<Vector4>();
         readonly List<Vector2> weightsB = new List<Vector2>();
+        // x water height, y lake influence, z cell level
+        readonly List<Vector4> weightsC = new List<Vector4>();
+        readonly List<Vector3> waterVerts = new List<Vector3>();
+        readonly List<Vector3> waterNormals = new List<Vector3>();
+        readonly List<Vector2> waterDepths = new List<Vector2>();
         readonly List<int> tris = new List<int>();
         readonly float[] weights = new float[MaxBiomes];
 
@@ -63,13 +95,15 @@ namespace Platuva.Terrain
             if (biomes.Count > MaxBiomes) Debug.LogError($"TerrainBuilder supports {MaxBiomes} biomes max");
 
             material = new Material(terrainMaterial);
-            material.SetTexture(PatternsId, BuildPatternArray());
+            material.SetTexture(PatternsId, BuildArray(b => b.pattern, false));
+            material.SetTexture(DetailsId, BuildArray(b => b.detail ? b.detail : b.pattern, true));
             Reseed(Random.Range(0, 100000));
         }
 
         void OnEnable()
         {
             board.Changed += OnChanged;
+            board.SurfaceHeight = HeightAtCenter;
             board.Covered += OnCovered;
             board.Cleared += OnCleared;
         }
@@ -77,8 +111,19 @@ namespace Platuva.Terrain
         void OnDisable()
         {
             board.Changed -= OnChanged;
+            if (board.SurfaceHeight == (System.Func<Hex, float>)HeightAtCenter) board.SurfaceHeight = null;
             board.Covered -= OnCovered;
             board.Cleared -= OnCleared;
+        }
+
+        // Ground height at the middle of a cell, the water surface on water
+        float HeightAtCenter(Hex hex)
+        {
+            if (!board.TryGetCell(hex, out var cell)) return 0f;
+            Prepare(hex, cell);
+            float height = Height(coreCenter);
+            if (nearWater[0] && Lake(coreCenter, out float surface) > 0.1f) height = Mathf.Max(height, surface);
+            return height;
         }
 
         public void Reseed(int newSeed)
@@ -103,7 +148,10 @@ namespace Platuva.Terrain
         void OnCleared()
         {
             foreach (var entry in built.Values) Destroy(entry.mesh);
+            foreach (var water in waters.Values)
+                if (water.mesh) Destroy(water.mesh);
             built.Clear();
+            waters.Clear();
             dirty.Clear();
         }
 
@@ -116,16 +164,17 @@ namespace Platuva.Terrain
             dirty.Clear();
         }
 
-        Texture2DArray BuildPatternArray()
+        // One slice per biome, same size and format
+        Texture2DArray BuildArray(System.Func<Biome, Texture2D> pick, bool linear)
         {
-            var first = biomes[0].pattern;
-            var array = new Texture2DArray(first.width, first.height, MaxBiomes, first.format, first.mipmapCount > 1)
+            var first = pick(biomes[0]);
+            var array = new Texture2DArray(first.width, first.height, MaxBiomes, first.format, first.mipmapCount > 1, linear)
             {
                 wrapMode = TextureWrapMode.Repeat,
                 filterMode = FilterMode.Trilinear,
-                anisoLevel = 4
+                anisoLevel = 8
             };
-            for (int i = 0; i < biomes.Count; i++) Graphics.CopyTexture(biomes[i].pattern, 0, array, i);
+            for (int i = 0; i < biomes.Count; i++) Graphics.CopyTexture(pick(biomes[i]), 0, array, i);
             return array;
         }
 
@@ -140,10 +189,15 @@ namespace Platuva.Terrain
                 cell.Renderer.GetComponent<MeshFilter>().sharedMesh = entry.mesh;
                 cell.Renderer.sharedMaterial = material;
                 built[hex] = entry;
+
+                // Hide the flat tile outline
+                foreach (var ring in cell.Renderer.GetComponentsInChildren<MeshRenderer>())
+                    if (ring != cell.Renderer && ring.name == "Outline") ring.enabled = false;
             }
 
             Prepare(hex, cell);
             Fill(entry.mesh, entry.renderer.transform);
+            BuildWater(hex, entry.renderer);
         }
 
         void Prepare(Hex hex, Board.Cell cell)
@@ -160,7 +214,18 @@ namespace Platuva.Terrain
                 nearCenters[i] = board.ToLocal(near, 0);
                 nearLevels[i] = placed ? nearCell.Level : 0;
                 nearBiomes[i] = placed ? biomes.IndexOf(nearCell.Biome) : -1;
+                nearWater[i] = placed && nearCell.Biome && nearCell.Biome.isWater;
             }
+
+            float levels = 0f;
+            int waterCells = 0;
+            for (int i = 0; i < 7; i++)
+            {
+                if (!nearWater[i]) continue;
+                levels += nearLevels[i];
+                waterCells++;
+            }
+            waterFallback = waterCells > 0 ? levels / waterCells * board.TileHeight - waterDrop : NoWater;
         }
 
         void Fill(Mesh mesh, Transform target)
@@ -169,6 +234,7 @@ namespace Platuva.Terrain
             normals.Clear();
             weightsA.Clear();
             weightsB.Clear();
+            weightsC.Clear();
             tris.Clear();
 
             var toLocal = target.worldToLocalMatrix * board.transform.localToWorldMatrix;
@@ -226,8 +292,107 @@ namespace Platuva.Terrain
             mesh.SetNormals(normals);
             mesh.SetUVs(1, weightsA);
             mesh.SetUVs(2, weightsB);
+            mesh.SetUVs(3, weightsC);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
+        }
+
+        // Flat water mesh over the cell, uv0.x is the water depth and the shore is where it reaches 0
+        void BuildWater(Hex hex, MeshRenderer owner)
+        {
+            bool any = false;
+            for (int i = 0; i < 7; i++) any |= nearWater[i];
+
+            waters.TryGetValue(hex, out var water);
+            if (water != null && water.owner != owner)
+            {
+                // A new tile covers this cell
+                if (water.renderer) Destroy(water.renderer.gameObject);
+                if (water.mesh) Destroy(water.mesh);
+                waters.Remove(hex);
+                water = null;
+            }
+
+            if (!any || !waterMaterial)
+            {
+                if (water != null && water.renderer) water.renderer.enabled = false;
+                return;
+            }
+
+            if (water == null)
+            {
+                var go = new GameObject("Water");
+                go.transform.SetParent(owner.transform, false);
+                var filter = go.AddComponent<MeshFilter>();
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = waterMaterial;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                water = new WaterEntry { owner = owner, renderer = renderer, mesh = new Mesh { name = "Water" } };
+                filter.sharedMesh = water.mesh;
+                waters[hex] = water;
+            }
+
+            water.renderer.enabled = true;
+            FillWater(water.mesh, water.renderer.transform);
+        }
+
+        void FillWater(Mesh mesh, Transform target)
+        {
+            waterVerts.Clear();
+            waterNormals.Clear();
+            waterDepths.Clear();
+            tris.Clear();
+
+            var toLocal = target.worldToLocalMatrix * board.transform.localToWorldMatrix;
+            int n = waterResolution;
+
+            for (int side = 0; side < 6; side++)
+            {
+                Vector3 a = HexMesh.Corner(board.HexSize, side);
+                Vector3 b = HexMesh.Corner(board.HexSize, side + 1);
+
+                int start = waterVerts.Count;
+                for (int i = 0; i <= n; i++)
+                for (int j = 0; j <= n - i; j++)
+                {
+                    var p = coreCenter + (a * i + b * j) / n;
+                    float mask = Lake(p, out float surface);
+                    float depth = surface - Height(p);
+                    // Where a lake barely reaches, the ground must lie well under the surface to hold water
+                    depth -= DryMargin * (1f - Smooth(0f, 0.4f, mask));
+                    waterVerts.Add(toLocal.MultiplyPoint3x4(new Vector3(p.x, surface, p.z)));
+                    waterNormals.Add(toLocal.MultiplyVector(Vector3.up).normalized);
+                    waterDepths.Add(new Vector2(depth, 0f));
+                }
+
+                for (int i = 0; i < n; i++)
+                for (int j = 0; j < n - i; j++)
+                {
+                    int v0 = GridIndex(start, n, i, j);
+                    int v1 = GridIndex(start, n, i + 1, j);
+                    int v2 = GridIndex(start, n, i, j + 1);
+                    AddWaterTri(v0, v2, v1);
+                    if (j < n - i - 1) AddWaterTri(v1, v2, GridIndex(start, n, i + 1, j + 1));
+                }
+            }
+
+            mesh.Clear();
+            mesh.SetVertices(waterVerts);
+            mesh.SetNormals(waterNormals);
+            mesh.SetUVs(0, waterDepths);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            // Room for the waves
+            var bounds = mesh.bounds;
+            bounds.Expand(0.2f);
+            mesh.bounds = bounds;
+        }
+
+        // Skip triangles on dry ground
+        void AddWaterTri(int a, int b, int c)
+        {
+            if (Mathf.Max(waterDepths[a].x, Mathf.Max(waterDepths[b].x, waterDepths[c].x)) <= -0.01f) return;
+            AddTri(a, b, c);
         }
 
         static int GridIndex(int start, int n, int i, int j) => start + i * (n + 1) - i * (i - 1) / 2 + j;
@@ -257,9 +422,75 @@ namespace Platuva.Terrain
 
             weightsA.Add(new Vector4(weights[0], weights[1], weights[2], weights[3]));
             weightsB.Add(new Vector2(weights[4], weights[5]));
+
+            float mask = Lake(p, out float surface);
+            // The mask fades the water effects on the ground
+            weightsC.Add(new Vector4(surface, mask, coreLevel, 0f));
         }
 
+        // Ground with the lake basins carved in
         float Height(Vector3 p)
+        {
+            float height = GroundHeight(p);
+            float mask = Lake(p, out float surface);
+            if (mask <= 0f) return height;
+
+            // Deeper in the middle, never above the ground
+            float bed = surface - lakeDepth * (0.75f + 0.25f * Noise(p * 1.7f));
+            return Mathf.Lerp(height, Mathf.Min(height, bed), mask);
+        }
+
+        // Lake influence at p (0 to 1) and the water height there
+        // A lake lies at one level: only the water cells of that level (the nearest one's) merge.
+        // The other cells shape its border:
+        //  - empty or lower: dry rim, no water over the void or a lower tile
+        //  - taller: wall, the lake does not enter
+        //  - same level, other biome: small spill, like a bay
+        float Lake(Vector3 p, out float surface)
+        {
+            int nearest = -1;
+            float nearestDistance = float.MaxValue;
+            for (int i = 0; i < 7; i++)
+            {
+                if (!nearWater[i]) continue;
+                float d = Distance(p, nearCenters[i]);
+                if (d >= nearestDistance) continue;
+                nearestDistance = d;
+                nearest = i;
+            }
+
+            if (nearest < 0)
+            {
+                surface = waterFallback;
+                return 0f;
+            }
+
+            int level = nearLevels[nearest];
+            surface = level * board.TileHeight - waterDrop;
+
+            float sum = 0f;
+            for (int i = 0; i < 7; i++)
+                if (nearWater[i] && nearLevels[i] == level) sum += Kernel(p, nearCenters[i], lakeReach);
+            float mask = Smooth(0f, 1f, Mathf.Min(1f, sum));
+
+            for (int i = 0; i < 7; i++)
+            {
+                if (nearWater[i] && nearLevels[i] == level) continue;
+                float d = Distance(p, nearCenters[i]);
+                if (nearBiomes[i] < 0 || nearLevels[i] < level)
+                    // 0.866 is the shared edge
+                    mask *= Smooth(0.9f, 1.5f, d);
+                else if (nearLevels[i] > level)
+                    mask *= Smooth(0.45f, 0.95f, d);
+            }
+            return mask;
+        }
+
+        // In hex sizes, on the ground plane
+        float Distance(Vector3 p, Vector3 center) =>
+            Vector2.Distance(new Vector2(p.x, p.z), new Vector2(center.x, center.z)) / board.HexSize;
+
+        float GroundHeight(Vector3 p)
         {
             float level = 0f, total = 0f;
             for (int i = 0; i < 7; i++)

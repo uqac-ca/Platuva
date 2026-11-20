@@ -23,13 +23,33 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _Caustics:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Details:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _Patterns:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _BlendSoftness: 0.2
+    - _CausticsStrength: 1.2
+    - _CliffEnd: 0.62
+    - _CliffLayer: 4
+    - _CliffStart: 0.88
     - _Glossiness: 0.1
-    - _PatternScale: 0.5
-    m_Colors: []
+    - _HeightInfluence: 0.8
+    - _LavaStrength: 2.4
+    - _MacroScale: 0.09
+    - _MacroStrength: 0.22
+    - _NormalStrength: 1
+    - _PatternScale: 0.6
+    - _WaterAbsorb: 3
+    m_Colors:
+    - _WaterTint: {r: 0.24999997, g: 0.62, b: 0.7, a: 1}
   m_BuildTextureStacks: []
