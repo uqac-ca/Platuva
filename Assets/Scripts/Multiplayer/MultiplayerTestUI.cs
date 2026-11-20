@@ -16,6 +16,12 @@ namespace Platuva.Multiplayer
 
         void OnGUI()
         {
+            // The session lives in Bootstrap
+            if (!session) session = LobbySession.Instance;
+            if (!session) return;
+            // The local dev test has no room
+            if (SceneFlow.LocalTest) return;
+
             Hud.Begin();
             float s = Hud.Scale;
 
@@ -57,7 +63,9 @@ namespace Platuva.Multiplayer
             GUILayout.FlexibleSpace();
             if (!string.IsNullOrEmpty(session.Status)) GUILayout.Label(session.Status, Hud.Rich);
 
-            if (GUILayout.Button("Quit", GUILayout.Height(30 * s))) Quit();
+            // Outside a room only
+            bool inRoom = session.Current == LobbySession.Phase.Room || session.Current == LobbySession.Phase.Game;
+            if (!inRoom && GUILayout.Button("Back to menu", GUILayout.Height(30 * s))) SceneFlow.GoMainMenu();
             GUILayout.EndArea();
         }
 
@@ -86,7 +94,7 @@ namespace Platuva.Multiplayer
             if (GUILayout.Button("Copy", GUILayout.Width(60 * s))) GUIUtility.systemCopyBuffer = session.Code;
             GUILayout.EndHorizontal();
 
-            GUILayout.Label(game ? "In game" : $"Waiting room ({session.Players.Count}/{session.MaxPlayers})");
+            GUILayout.Label(game ? "In game (no kicks during a game)" : $"Waiting room ({session.Players.Count}/{session.MaxPlayers})");
             GUILayout.Label(session.Realtime ? "<color=#60d060>● live sync</color>" : "<color=#d0a040>● polling (slower)</color>", Hud.Rich);
             GUILayout.Space(5 * s);
 
@@ -99,7 +107,7 @@ namespace Platuva.Multiplayer
                 if (player.Id == session.PlayerId) label += " (you)";
                 if (player.Id == turn) label = "<b>> " + label + "</b>";
                 GUILayout.Label(label, Hud.Rich);
-                if (session.IsHost && player.Id != session.PlayerId && GUILayout.Button("Kick", GUILayout.Width(60 * s)))
+                if (session.CanKick && player.Id != session.PlayerId && GUILayout.Button("Kick", GUILayout.Width(60 * s)))
                     session.Kick(player.Id);
                 GUILayout.EndHorizontal();
             }
@@ -126,16 +134,6 @@ namespace Platuva.Multiplayer
 
             GUILayout.Space(10 * s);
             if (GUILayout.Button(session.IsHost ? "Close room" : "Leave room", GUILayout.Height(30 * s))) session.Leave();
-        }
-
-        static void Quit()
-        {
-            // LobbySession leaves the room on its own before the app closes
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.isPlaying = false;
-#else
-            Application.Quit();
-#endif
         }
     }
 }

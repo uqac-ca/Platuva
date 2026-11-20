@@ -1,4 +1,5 @@
 using Platuva.Buildings;
+using Platuva.CameraControl;
 using Platuva.Core;
 using Platuva.Map;
 using UnityEngine;
@@ -25,7 +26,10 @@ namespace Platuva.Game
             rich = Hud.Rich;
             float s = Hud.Scale;
 
-            var area = new Rect(10 * s, Screen.height - 190 * s, 440 * s, 180 * s);
+            // Taller for the ranking and the lobby button
+            float height = game.Current == GameLoop.Phase.Over ? 260f : 180f;
+            if (SceneFlow.LocalTest) height += 40f;
+            var area = new Rect(10 * s, Screen.height - (height + 10) * s, 440 * s, height * s);
             Hud.Panel(this, area);
             GUILayout.BeginArea(area, GUI.skin.box);
 
@@ -44,6 +48,12 @@ namespace Platuva.Game
             else
             {
                 DrawTurn();
+            }
+
+            if (SceneFlow.LocalTest)
+            {
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("Leave dev test", GUILayout.Height(28 * s))) SceneFlow.GoMainMenu();
             }
 
             GUILayout.EndArea();
@@ -65,7 +75,7 @@ namespace Platuva.Game
                     break;
                 case GameLoop.Phase.Tile:
                     GUILayout.Label($"{name}: place your tile", rich);
-                    GUILayout.Label("LMB place | R / RMB turn tile | A / E turn view | ZQSD / arrows / MMB pan | wheel zoom", rich);
+                    GUILayout.Label($"LMB place | R / RMB turn tile | {KeyBindings.TurnLabel} turn view | {KeyBindings.MoveLabel} / arrows / MMB pan | wheel zoom", rich);
                     if (!string.IsNullOrEmpty(game.TileRefusal))
                         GUILayout.Label($"<color=#ff6060>{game.TileRefusal}</color>", rich);
                     break;
@@ -120,7 +130,19 @@ namespace Platuva.Game
                 GUILayout.Label($"{rank + 1}. {Colored(player, session.PlayerName(player))}  {placed}{state}", rich);
             }
 
-            if (game.IsLocal && GUILayout.Button("New game")) game.Restart();
+            if (game.IsLocal)
+            {
+                if (GUILayout.Button("New game")) game.Restart();
+            }
+            else if (game.IsHost)
+            {
+                GUILayout.Label($"Back to the lobby in {Mathf.CeilToInt(game.ReturnCountdown)}s", rich);
+                if (GUILayout.Button("Back to lobby now")) game.ReturnToLobby();
+            }
+            else
+            {
+                GUILayout.Label("Back to the lobby when the host is ready...", rich);
+            }
         }
 
         string Colored(int player, string text)

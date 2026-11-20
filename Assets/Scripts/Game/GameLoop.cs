@@ -30,16 +30,19 @@ namespace Platuva.Game
         [Tooltip("Everyone plays on this machine, no network")]
         [SerializeField] bool localGame;
         [SerializeField, Range(2, 4)] int localPlayers = 2;
-        [Tooltip("Only for online games")]
+        [Tooltip("Online only, found in Bootstrap when empty")]
         [SerializeField] LobbySession lobby;
+        [Tooltip("Online: seconds the result stays up before returning to the lobby")]
+        [SerializeField] float returnToLobbyDelay = 20f;
 
         ITurnSession session;
         TileDeck deck;
         TileRules rules;
         int applied, drawn, myPlayer;
-        float sentAt;
+        float sentAt, overAt;
 
         // Tile on the board that is not in the log yet: ours, or the one the current player placed (seen live)
+        float nextReturnTry;
         bool overlayTile;
         int overlayPlayer;
         Hex overlayOrigin;
@@ -76,10 +79,30 @@ namespace Platuva.Game
 
         void Awake()
         {
+            // Dev test from the main menu
+            if (SceneFlow.LocalTest)
+            {
+                localGame = true;
+                localPlayers = 2;
+            }
             session = CreateSession();
         }
 
-        ITurnSession CreateSession() => localGame ? new LocalSession(localPlayers) : (ITurnSession)new LobbyTurnSession(lobby);
+        ITurnSession CreateSession()
+        {
+            if (localGame) return new LocalSession(localPlayers);
+            if (!lobby) lobby = LobbySession.Instance;
+            return new LobbyTurnSession(lobby);
+        }
+
+        public bool IsHost => lobby && lobby.IsHost;
+        // Seconds left before the host sends everyone back to the lobby
+        public float ReturnCountdown => Mathf.Max(0f, returnToLobbyDelay - (Time.time - overAt));
+        // Host only, ends the game for everyone
+        public void ReturnToLobby()
+        {
+            if (!localGame && lobby) lobby.EndGame();
+        }
 
         void OnEnable()
         {
@@ -137,6 +160,16 @@ namespace Platuva.Game
                         : LiveTurn.Placed(applied, overlayOrigin, overlayRotation)).ToString());
                     break;
 
+                case Phase.Over:
+                    // Only the host ends the game, the others follow the lobby
+                    if (!localGame && IsHost && ReturnCountdown <= 0f && Time.time >= nextReturnTry)
+                    {
+                        // Retry in case the request was refused
+                        nextReturnTry = Time.time + 4f;
+                        ReturnToLobby();
+                    }
+                    break;
+
                 case Phase.Sending:
                     // The session gave the turn back without the move: it was refused, play the turn again
                     if (session.IsMyTurn && Time.time - sentAt > 1f) Rebuild();
@@ -181,6 +214,7 @@ namespace Platuva.Game
             Ranking.Clear();
             Problem = null;
             Current = Phase.NotStarted;
+            nextReturnTry = 0f;
         }
 
         // Clears the board and replays the whole log
@@ -413,6 +447,7 @@ namespace Platuva.Game
             int winner = settlements.Winner;
             if (winner < 0 && alive > 0 && deck.Remaining(drawn) > 0) return;
 
+            if (Current != Phase.Over) overAt = Time.time;
             Winner = winner;
             Ranking = GameResult.Ranking(settlements.Stocks, winner);
             tilePlacer.End();

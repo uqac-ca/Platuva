@@ -17,6 +17,12 @@ namespace Platuva.Multiplayer
     {
         public enum Phase { Offline, Connecting, Menu, Busy, Room, Game }
 
+        // Lives in the Bootstrap scene, scenes find it here
+        public static LobbySession Instance { get; private set; }
+
+        // Raised when we leave without asking: kicked, closed, host left or timeout
+        public event Action<string> Removed;
+
         const string KeyState = "state";
         const string KeyOrder = "order";
         const string KeyTurn = "turn";
@@ -26,6 +32,7 @@ namespace Platuva.Multiplayer
         const string KeyName = "name";
         const string KeyMove = "move";
         const string KeyLive = "live";
+        const string KeyGame = "game";
 
         const string StateRoom = "room";
         const string StateGame = "game";
@@ -54,6 +61,7 @@ namespace Platuva.Multiplayer
         ILobbyEvents events;
         bool eventsLive;
         string originalHostId;
+        string lastGameId;
         float nextPoll, nextAlive, nextPlayerAlive, nextHeartbeat, nextPlayerWrite, nextHostTick;
         int aliveCounter;
         int pendingSeq = -1;
@@ -69,6 +77,10 @@ namespace Platuva.Multiplayer
         public bool IsHost => lobby != null && lobby.HostId == PlayerId;
         public string Code => lobby?.LobbyCode;
         public string LobbyId => lobby?.Id;
+        // Changes for every game of the room
+        public string GameId => GetData(KeyGame);
+        public bool CanKick => IsHost && Current == Phase.Room;
+        public void ClearStatus() => Status = "";
         public string HostId => lobby?.HostId;
         public int MaxPlayers => maxPlayers;
         // True while changes are pushed, false when only polling works
@@ -76,10 +88,17 @@ namespace Platuva.Multiplayer
         public IReadOnlyList<Player> Players => lobby?.Players ?? (IReadOnlyList<Player>)Array.Empty<Player>();
         public string TurnPlayerId => Current == Phase.Game ? GetData(KeyTurn) : null;
         public int Seq => int.TryParse(GetData(KeySeq), out int seq) ? seq : 0;
+        // Includes the game id so moves of a previous game are ignored
+        string MovePrefix => GameId + "-" + Seq + ":";
         public bool IsMyTurn => Current == Phase.Game && TurnPlayerId == PlayerId && pendingSeq != Seq;
         public IReadOnlyList<string> Moves => moves;
         // Player ids in turn order, fixed when the game starts
         public string[] TurnOrder => (GetData(KeyOrder) ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+
+        void Awake()
+        {
+            Instance = this;
+        }
 
         async void Start()
         {
@@ -90,6 +109,7 @@ namespace Platuva.Multiplayer
 
         void OnDestroy()
         {
+            if (Instance == this) Instance = null;
             Application.wantsToQuit -= WantsToQuit;
             DropEvents();
             if (lobby != null) _ = LeaveRequest(lobby.Id, IsHost);
@@ -208,9 +228,29 @@ namespace Platuva.Multiplayer
                     Data = new Dictionary<string, DataObject>
                     {
                         [KeyState] = Member(StateGame),
+                        [KeyGame] = Member(Guid.NewGuid().ToString("N").Substring(0, 8)),
                         [KeyOrder] = Member(string.Join(",", ids)),
                         [KeyTurn] = Member(PlayerId),
                         [KeySeq] = Member("0"),
+                        [KeyMoves] = Member(NoValue),
+                    },
+                };
+                SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, options));
+            });
+        }
+
+        // Host only, back to the waiting room
+        public async void EndGame()
+        {
+            if (!IsHost || Current != Phase.Game) return;
+            await Run(async () =>
+            {
+                var options = new UpdateLobbyOptions
+                {
+                    IsLocked = false,
+                    Data = new Dictionary<string, DataObject>
+                    {
+                        [KeyState] = Member(StateRoom),
                         [KeyMoves] = Member(NoValue),
                     },
                 };
@@ -223,7 +263,7 @@ namespace Platuva.Multiplayer
         {
             if (!IsMyTurn) return;
             pendingSeq = Seq;
-            pendingMove = pendingSeq + ":" + payload;
+            pendingMove = MovePrefix + payload;
         }
 
         // What this player is doing right now, sent at most once per playerWriteInterval
@@ -244,7 +284,8 @@ namespace Platuva.Multiplayer
 
         public async void Kick(string playerId)
         {
-            if (!IsHost || playerId == PlayerId) return;
+            // Not during a game
+            if (!CanKick || playerId == PlayerId) return;
             await Run(() => LobbyService.Instance.RemovePlayerAsync(lobby.Id, playerId));
         }
 
@@ -259,7 +300,7 @@ namespace Platuva.Multiplayer
             if (lobby == null) return;
             string id = lobby.Id;
             bool host = IsHost;
-            ReturnToMenu(host ? "You closed the room" : "You left the room");
+            ReturnToMenu(host ? "You closed the room" : "You left the room", notify: false);
             await LeaveRequest(id, host);
         }
 
@@ -386,7 +427,7 @@ namespace Platuva.Multiplayer
             {
                 string turn = GetData(KeyTurn);
                 var turnPlayer = lobby.Players.Find(p => p.Id == turn);
-                string prefix = Seq + ":";
+                string prefix = MovePrefix;
                 if (turnPlayer == null)
                 {
                     data[KeyTurn] = Member(NextTurn(turn));
@@ -407,7 +448,7 @@ namespace Platuva.Multiplayer
                 }
             }
             // Ours but for a turn that is gone, drop it
-            if (pendingMove != null && appended == null && IsHost && !pendingMove.StartsWith(Seq + ":")) pendingMove = null;
+            if (pendingMove != null && appended == null && IsHost && !pendingMove.StartsWith(MovePrefix)) pendingMove = null;
 
             if (data.Count > 0)
             {
@@ -484,6 +525,15 @@ namespace Platuva.Multiplayer
 
             Current = GetData(KeyState) == StateGame ? Phase.Game : Phase.Room;
 
+            if (GameId != lastGameId)
+            {
+                lastGameId = GameId;
+                pendingSeq = -1;
+                pendingMove = null;
+                pendingLive = "";
+                liveDirty = false;
+            }
+
             moves.Clear();
             string log = GetData(KeyMoves);
             if (!string.IsNullOrEmpty(log) && log != NoValue) moves.AddRange(log.Split(';'));
@@ -500,10 +550,11 @@ namespace Platuva.Multiplayer
             return now - seen.since > timeout;
         }
 
-        void ReturnToMenu(string reason)
+        void ReturnToMenu(string reason, bool notify = true)
         {
             DropEvents();
             lobby = null;
+            lastGameId = null;
             moves.Clear();
             lastSeen.Clear();
             pendingSeq = -1;
@@ -512,6 +563,7 @@ namespace Platuva.Multiplayer
             liveDirty = hostDirty = false;
             Current = Phase.Menu;
             Status = reason;
+            if (notify) Removed?.Invoke(reason);
         }
 
         // One call at a time so a slow poll can't overwrite a newer state

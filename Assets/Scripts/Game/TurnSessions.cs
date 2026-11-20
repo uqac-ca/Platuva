@@ -60,12 +60,12 @@ namespace Platuva.Game
         public LobbyTurnSession(LobbySession lobby) => this.lobby = lobby;
 
         public bool InGame => lobby && lobby.Current == LobbySession.Phase.Game;
-        public string GameId => lobby ? lobby.LobbyId : null;
+        public string GameId => lobby ? lobby.GameId : null;
         public IReadOnlyList<string> Moves => lobby.Moves;
         public int PlayerCount => lobby.TurnOrder.Length;
         public int CurrentPlayer => Array.IndexOf(lobby.TurnOrder, lobby.TurnPlayerId);
         public bool IsMyTurn => lobby.IsMyTurn;
-        public string Seed => lobby.Code;
+        public string Seed => lobby.GameId;
 
         public string PlayerName(int player)
         {
