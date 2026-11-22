@@ -42,10 +42,12 @@ namespace Platuva.Game
         TileRules rules;
         int applied, drawn, myPlayer;
         float sentAt, overAt;
+        bool isReplay; 
 
         // Tile on the board that is not in the log yet: ours, or the one the current player placed (seen live)
         float nextReturnTry;
         bool overlayTile;
+        bool overlayEmittedEffects;
         int overlayPlayer;
         Hex overlayOrigin;
         int overlayRotation;
@@ -230,8 +232,15 @@ namespace Platuva.Game
             ClearOverlay();
             Current = Phase.Waiting;
 
-            var moves = session.Moves;
-            for (; applied < moves.Count; applied++) ApplyMove(moves[applied]);
+            isReplay = true;
+
+            try
+            {
+                var moves = session.Moves;
+                for (; applied < moves.Count; applied++) ApplyMove(moves[applied]);
+            } 
+            finally { isReplay = false; }
+
             CheckEnd();
         }
 
@@ -260,9 +269,10 @@ namespace Platuva.Game
 
                 // Already on the board, only the build of another player is left
                 bool buildDone = overlayMove != null;
+                bool skipTileEffects = overlayEmittedEffects;
                 ClearOverlay();
                 drawn++;
-                if (!buildDone) ApplyBuild(move);
+                if (!buildDone) ApplyBuild(move, emitEffects: !skipTileEffects);
                 applied++;
             }
 
@@ -303,11 +313,11 @@ namespace Platuva.Game
             }
 
             drawn++;
-            PlaceTile(face, move.Origin, move.Rotation);
-            ApplyBuild(move);
+            PlaceTileWithEffects(move.Player, face, move.Origin, move.Rotation, isReplay);
+            ApplyBuild(move, emitEffects: !isReplay);
         }
 
-        void ApplyBuild(TurnMove move)
+        void ApplyBuild(TurnMove move, bool emitEffects = true)
         {
             if (!move.HasBuild) settlements.Eliminate(move.Player);
             else if (!settlements.Apply(move.Player, move.Build)) Debug.LogWarning($"Build '{move}' refused");
@@ -318,6 +328,42 @@ namespace Platuva.Game
             var tile = Instantiate(tilePrefab);
             tile.SetBiomes(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB]);
             board.Place(tile, origin, rotation);
+        }
+
+        void PlaceTileWithEffects(int player, TileDeck.Face face, Hex origin, int rotation, bool replay)
+        {
+            var cells = Tile.Cells(origin, rotation);
+            bool isEruption = rules != null && rules.Check(origin, rotation, out _) == Placement.Eruption;
+
+            var crushed = new List<CrushedHutInfo>();
+            if (settlements != null)
+            {
+                foreach (var hex in cells)
+                {
+                    if(settlements.Buildings.TryGetValue(hex, out var building) && building.Type == BuildingType.Hut)
+                        crushed.Add(new CrushedHutInfo(hex, building));
+                }
+            }
+            
+            PlaceTile(face, origin, rotation);
+            int level = board.LevelAt(origin);
+            
+            if(crushed.Count > 0)
+                GameEffectsEvents.RaiseHutsCrushed(new HutsCrushedEvent(player, crushed, replay));
+            
+            GameEffectsEvents.RaiseTilePlaced(new TilePlacedEvent(player, origin, rotation, cells, level, isEruption, replay));
+            
+            if(isEruption)
+                GameEffectsEvents.RaiseCatastropheTriggered(new CatastropheEvent(player, origin, rotation, cells, level, replay));
+        }
+
+        void EmitBuildingConstructed(int player, BuildMove build, bool replay)
+        {
+            if (settlements == null) return;
+            if (!settlements.TryResolve(player, build, out var targets) 
+                || targets == null || targets.Count == 0) return;
+            
+            GameEffectsEvents.RaiseBuildingPlaced(new BuildingPlacedEvent(player, build.Type, build.Expand, targets, replay));
         }
 
         void BeginMyTurn()
@@ -342,8 +388,8 @@ namespace Platuva.Game
         {
             if (Current != Phase.Tile || !deck.TryGet(drawn, out var face)) return;
 
-            PlaceTile(face, origin, rotation);
-            SetOverlay(myPlayer, origin, rotation);
+            PlaceTileWithEffects(myPlayer, face, origin, rotation, replay: false);
+            SetOverlay(myPlayer, origin, rotation, emitEffects: true);
 
             if (settlements.CanBuildAnything(myPlayer))
             {
@@ -394,8 +440,12 @@ namespace Platuva.Game
             }
 
             drawn++;
-            PlaceTile(face, origin, rotation);
-            if (AutoTurn.TryChooseBuild(settlements, move.Player, out var build)) settlements.Apply(move.Player, build);
+            PlaceTileWithEffects(move.Player, face, origin, rotation, isReplay);
+            if (AutoTurn.TryChooseBuild(settlements, move.Player, out var build))
+            {
+                if (!isReplay) EmitBuildingConstructed(move.Player, build, replay: false);
+                settlements.Apply(move.Player, build);
+            }
             else settlements.Eliminate(move.Player);
         }
 
@@ -408,7 +458,8 @@ namespace Platuva.Game
         // The build goes on our board right away, no waiting for the move to come back from the session
         void SubmitWithTile(TurnMove move)
         {
-            ApplyBuild(move);
+            if (move.HasBuild) EmitBuildingConstructed(move.Player, move.Build, replay: false);
+            ApplyBuild(move, emitEffects: false);
             overlayMove = move.ToString();
             // The others keep seeing the final tile and build until the move lands in the log
             session.SetLive((move.HasBuild
@@ -424,9 +475,10 @@ namespace Platuva.Game
             session.SubmitMove(move.ToString());
         }
 
-        void SetOverlay(int player, Hex origin, int rotation)
+        void SetOverlay(int player, Hex origin, int rotation, bool emitEffects = false)
         {
             overlayTile = true;
+            overlayEmittedEffects  = emitEffects;
             overlayPlayer = player;
             overlayOrigin = origin;
             overlayRotation = rotation;
@@ -436,6 +488,7 @@ namespace Platuva.Game
         void ClearOverlay()
         {
             overlayTile = false;
+            overlayEmittedEffects = false;
             overlayMove = null;
             shownLive = null;
         }
@@ -475,8 +528,8 @@ namespace Platuva.Game
             if (!overlayTile)
             {
                 if (!rules.IsValid(live.Origin, live.Rotation)) return;
-                PlaceTile(face, live.Origin, live.Rotation);
-                SetOverlay(player, live.Origin, live.Rotation);
+                PlaceTileWithEffects(player, face, live.Origin, live.Rotation, replay:false);
+                SetOverlay(player, live.Origin, live.Rotation, emitEffects: true);
             }
             if (live.HasBuild) builder.ShowRemote(player, live.Build);
         }
