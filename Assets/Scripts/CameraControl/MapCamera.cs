@@ -13,11 +13,14 @@ namespace Platuva.CameraControl
         [SerializeField] Board board;
 
         [Header("Zoom path (x = distance behind focus, y = height)")]
-        [SerializeField] Vector2 closeOffset = new Vector2(5f, 3f);
+        [SerializeField] Vector2 closeOffset = new Vector2(2.5f, 1.4f);
         [SerializeField] Vector2 controlOffset = new Vector2(12f, 8f);
         [SerializeField] Vector2 farOffset = new Vector2(6f, 24f);
         [SerializeField, Range(0f, 1f)] float startZoom = 0.6f;
-        [SerializeField] float zoomStep = 0.1f;
+        [Tooltip("Zoom change of one wheel notch, 0 = closest, 1 = farthest")]
+        [SerializeField] float zoomStep = 0.04f;
+        [Tooltip("Share of the step kept when fully zoomed in, finer control close to the board")]
+        [SerializeField, Range(0.1f, 1f)] float closeStepScale = 0.5f;
 
         [Header("Pan")]
         [SerializeField] float closePanSpeed = 8f;
@@ -73,7 +76,9 @@ namespace Platuva.CameraControl
             if (scroll == 0f) return;
 
             zoomFrom = zoom;
-            zoomTo = Mathf.Clamp01(zoomTo - scroll * zoomStep);
+            // Smaller steps when close, where a small change already moves the camera a lot
+            float step = zoomStep * Mathf.Lerp(closeStepScale, 1f, zoomTo);
+            zoomTo = Mathf.Clamp01(zoomTo - scroll * step);
             zoomTime = 0f;
         }
 

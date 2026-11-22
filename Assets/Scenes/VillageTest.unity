@@ -392,6 +392,12 @@ MonoBehaviour:
   - {r: 0.95, g: 0.95, b: 0.95, a: 1}
   - {r: 0.12, g: 0.12, b: 0.14, a: 1}
   lift: 0.02
+  hutModel: {fileID: 919132149155446097, guid: 31f6e2f390ee4c22bf730279dd88befb, type: 3}
+  hutSize: 0.3
+  templeModel: {fileID: 919132149155446097, guid: 19fe5b005d5149f6b604c3ad1406d4fe, type: 3}
+  templeSize: 1.2
+  towerModel: {fileID: 919132149155446097, guid: f78d6bad24b840f29c9505cb5fc302d6, type: 3}
+  towerSize: 0.5
 --- !u!114 &1771135944
 MonoBehaviour:
   m_ObjectHideFlags: 0

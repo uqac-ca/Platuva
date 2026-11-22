@@ -3,12 +3,15 @@ using UnityEngine;
 
 namespace Platuva.Buildings
 {
-    // Huts and temples use their models when assigned, else placeholder shapes. Towers are a cylinder
+    // Huts, temples and towers use their models when assigned, else placeholder shapes
     public class BuildingView : MonoBehaviour
     {
         static readonly int ColorId = Shader.PropertyToID("_Color");
-        // Share of the player color mixed into textured models
-        const float ModelTint = 0.7f;
+        // Share of the player color mixed into textured models. The pieces in Models/Pieces (Hutte, Temple, Tour)
+        // have grey detail textures, so the player color is their whole base color
+        const float ModelTint = 1f;
+        // Darkest base color of a textured model, so the black player still shows the details
+        const float MinModelBrightness = 0.14f;
 
         [SerializeField] Settlements settlements;
 
@@ -22,7 +25,11 @@ namespace Platuva.Buildings
         [Tooltip("Model of a temple, standing on y = 0 and centered. Domed disc when empty")]
         [SerializeField] GameObject templeModel;
         [Tooltip("Width of a temple on the tile")]
-        [SerializeField] float templeSize = 0.6f;
+        [SerializeField] float templeSize = 1.2f;
+        [Tooltip("Model of a tower, standing on y = 0 and centered, its base 1 unit wide. Cylinder when empty")]
+        [SerializeField] GameObject towerModel;
+        [Tooltip("Width of the tower base on the tile")]
+        [SerializeField] float towerSize = 0.5f;
 
         Transform root;
         bool dirty = true;
@@ -90,6 +97,11 @@ namespace Platuva.Buildings
                     Part(shape.transform, PrimitiveType.Sphere, Vector3.down * 0.1f, new Vector3(0.4f, 0.4f, 0.4f));
                     break;
                 case BuildingType.Tower:
+                    if (towerModel)
+                    {
+                        Model(shape.transform, towerModel, Vector3.zero, towerSize);
+                        break;
+                    }
                     Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.26f, 0.8f, 0.26f));
                     Part(shape.transform, PrimitiveType.Cube, Vector3.up * 0.8f, new Vector3(0.34f, 0.1f, 0.34f));
                     break;
@@ -114,7 +126,10 @@ namespace Platuva.Buildings
                 {
                     // Textured models keep their texture, the color is mixed in
                     var soft = new MaterialPropertyBlock();
-                    soft.SetColor(ColorId, UnityEngine.Color.Lerp(UnityEngine.Color.white, color, ModelTint));
+                    var tint = UnityEngine.Color.Lerp(UnityEngine.Color.white, color, ModelTint);
+                    if (tint.maxColorComponent < MinModelBrightness)
+                        tint = new UnityEngine.Color(MinModelBrightness, MinModelBrightness, MinModelBrightness * 1.07f, tint.a);
+                    soft.SetColor(ColorId, tint);
                     renderer.SetPropertyBlock(soft);
                     continue;
                 }

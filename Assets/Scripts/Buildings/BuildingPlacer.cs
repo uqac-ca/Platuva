@@ -7,20 +7,20 @@ using UnityEngine;
 namespace Platuva.Buildings
 {
     // Picks the build of a turn: the game loop calls Begin after the tile, then applies or sends what comes out of Chosen
-    // 1-4 or the panel buttons pick the build action, the wheel always stays on the camera zoom
+    // 1-3 or the panel buttons pick the build action, the wheel always stays on the camera zoom
+    // Huts and expansion are one action: next to your village the hovered hex expands it, elsewhere it founds a village
     public class BuildingPlacer : MonoBehaviour
     {
         const float PanelWidth = 320f;
-        // The four build actions of the rules, in key order 1-4
-        const int ActionCount = 4;
-        const int ExpandAction = 1;
+        // The build actions, in key order 1-3
+        const int ActionCount = 3;
 
-        static readonly string[] ActionNames = { "Hut", "Expand", "Temple", "Tower" };
-        static readonly BuildingType[] ActionTypes = { BuildingType.Hut, BuildingType.Hut, BuildingType.Temple, BuildingType.Tower };
+        static readonly string[] ActionNames = { "Huts", "Temple", "Tower" };
+        static readonly BuildingType[] ActionTypes = { BuildingType.Hut, BuildingType.Temple, BuildingType.Tower };
         static readonly string[] ActionHints =
         {
-            "One hut on any free level 1 hex: a new village",
-            "Pick a hex next to your village: every free hex of that terrain touching the village gets huts (as many per hex as its level)",
+            "Next to your village: every free hex of that terrain touching it gets huts (as many per hex as its level)\n" +
+            "Elsewhere: one hut on a free level 1 hex, a new village\nHold Shift for a single hut next to your village",
             "Next to your village of 3+ hexes that has no temple, any level",
             "Level 3+ hex next to your village that has no tower"
         };
@@ -36,6 +36,7 @@ namespace Platuva.Buildings
         readonly List<GameObject> ghosts = new List<GameObject>();
         int selected;
         Hex shownHex;
+        bool shownExpand;
         bool shown, dirty;
 
         public event Action<BuildMove> Chosen;
@@ -115,8 +116,19 @@ namespace Platuva.Buildings
                 return;
             }
 
-            var move = new BuildMove(ActionTypes[selected], hex, selected == ExpandAction);
+            var move = new BuildMove(ActionTypes[selected], hex);
             bool valid = settlements.TryResolve(Player, move, out var targets);
+            if (move.Type == BuildingType.Hut && !SingleHutHeld)
+            {
+                // Next to the player's village the hut expands it, when the expansion is allowed
+                var expansion = BuildMove.Expansion(hex);
+                if (settlements.TryResolve(Player, expansion, out var area))
+                {
+                    move = expansion;
+                    valid = true;
+                    targets = area;
+                }
+            }
             HasHover = valid;
             HoverMove = move;
 
@@ -127,8 +139,10 @@ namespace Platuva.Buildings
                 return;
             }
 
-            if (dirty || !shown || !hex.Equals(shownHex)) ShowGhosts(move, valid, targets);
+            if (dirty || !shown || !hex.Equals(shownHex) || move.Expand != shownExpand) ShowGhosts(move, valid, targets);
         }
+
+        static bool SingleHutHeld => Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 
         // Every hex the move would build on, or a red shape on the hovered hex when it is not allowed
         void ShowGhosts(BuildMove move, bool valid, List<Hex> targets)
@@ -136,6 +150,7 @@ namespace Platuva.Buildings
             ClearGhosts();
             shown = true;
             shownHex = move.Hex;
+            shownExpand = move.Expand;
             dirty = false;
 
             var board = settlements.Board;
@@ -171,7 +186,7 @@ namespace Platuva.Buildings
             Hud.Begin();
             float s = Hud.Scale;
             float width = PanelWidth * s;
-            var panel = new Rect(Screen.width - width - 10 * s, 10 * s, width, (150 + 24 * settlements.PlayerCount) * s);
+            var panel = new Rect(Screen.width - width - 10 * s, 10 * s, width, (180 + 24 * settlements.PlayerCount) * s);
             Hud.Panel(this, panel);
 
             GUILayout.BeginArea(panel, GUI.skin.box);
@@ -199,7 +214,7 @@ namespace Platuva.Buildings
                     if (GUILayout.Toggle(isSelected, ActionNames[i], GUI.skin.button) && !isSelected) Select(i);
                 }
                 GUILayout.EndHorizontal();
-                GUILayout.Label("1-4 or buttons to pick, LMB to build", Hud.Rich);
+                GUILayout.Label("1-3 or buttons to pick, LMB to build", Hud.Rich);
                 GUILayout.Label(ActionHints[selected], Hud.Rich);
             }
             GUILayout.EndArea();

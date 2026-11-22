@@ -894,10 +894,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   settlements: {fileID: 2104554263}
   lift: 0.02
-  hutModel: {fileID: 919132149155446097, guid: fce43ddf4c648914982a4a9ad4aed1ce, type: 3}
+  hutModel: {fileID: 919132149155446097, guid: 31f6e2f390ee4c22bf730279dd88befb, type: 3}
   hutSize: 0.3
-  templeModel: {fileID: 919132149155446097, guid: f407ad0e1bfe00e41a8bb0dad9dd9737, type: 3}
-  templeSize: 0.6
+  templeModel: {fileID: 919132149155446097, guid: 19fe5b005d5149f6b604c3ad1406d4fe, type: 3}
+  templeSize: 1.2
+  towerModel: {fileID: 919132149155446097, guid: f78d6bad24b840f29c9505cb5fc302d6, type: 3}
+  towerSize: 0.5
 --- !u!114 &2104554263
 MonoBehaviour:
   m_ObjectHideFlags: 0

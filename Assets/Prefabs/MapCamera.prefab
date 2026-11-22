@@ -106,11 +106,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   board: {fileID: 0}
-  closeOffset: {x: 5, y: 3}
+  closeOffset: {x: 2.5, y: 1.4}
   controlOffset: {x: 12, y: 8}
   farOffset: {x: 6, y: 24}
   startZoom: 0.6
-  zoomStep: 0.1
+  zoomStep: 0.04
   closePanSpeed: 8
   farPanSpeed: 25
   easeDuration: 0.45
