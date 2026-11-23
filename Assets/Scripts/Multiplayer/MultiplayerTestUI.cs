@@ -11,6 +11,11 @@ namespace Platuva.Multiplayer
         [SerializeField] float logoWidth = 760f;
 
         string joinCode = "";
+        // Apparition en fondu du panneau (et léger glissement depuis la gauche) quand la scène s'ouvre
+        [SerializeField] float fadeIn = 0.45f;
+        float shownAt;
+
+        void OnEnable() { shownAt = Time.unscaledTime; }
 
         public bool IsPointerOverPanel => Hud.IsPointerOver(this);
 
@@ -24,6 +29,10 @@ namespace Platuva.Multiplayer
 
             Hud.Begin();
             float s = Hud.Scale;
+            float k = fadeIn > 0f ? Mathf.Clamp01((Time.unscaledTime - shownAt) / fadeIn) : 1f;
+            k = 1f - (1f - k) * (1f - k) * (1f - k);
+            var oldColor = GUI.color;
+            GUI.color = new Color(oldColor.r, oldColor.g, oldColor.b, oldColor.a * k);
 
             if (logo && session.Current != LobbySession.Phase.Game)
             {
@@ -36,7 +45,7 @@ namespace Platuva.Multiplayer
             }
             // Stops above the turn panel of GameHUD (190 tall at the bottom left) on short screens
             float panelHeight = Mathf.Min(420 * s, Screen.height - 210 * s);
-            var panel = new Rect(10 * s, 10 * s, 300 * s, panelHeight);
+            var panel = new Rect((10 - 24 * (1f - k)) * s, 10 * s, 300 * s, panelHeight);
             Hud.Panel(this, panel);
 
             GUILayout.BeginArea(panel, GUI.skin.box);
@@ -67,6 +76,7 @@ namespace Platuva.Multiplayer
             bool inRoom = session.Current == LobbySession.Phase.Room || session.Current == LobbySession.Phase.Game;
             if (!inRoom && GUILayout.Button("Back to menu", GUILayout.Height(30 * s))) SceneFlow.GoMainMenu();
             GUILayout.EndArea();
+            GUI.color = oldColor;
         }
 
         void DrawMenu(float s)
