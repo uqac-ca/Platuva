@@ -44,7 +44,8 @@ namespace Platuva.CameraControl
         float yaw, yawFrom, yawTo;
         float focusTime, zoomTime, yawTime;
         Vector3 lastMouse;
-
+        Vector3 shakeOffset;
+        
         void Awake()
         {
             cam = GetComponent<Camera>();
@@ -134,6 +135,7 @@ namespace Platuva.CameraControl
             Vector2 offset = Bezier(closeOffset, controlOffset, farOffset, zoom);
             transform.position = focus + Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, offset.y, -offset.x);
             transform.LookAt(focus);
+            transform.position += shakeOffset;
         }
 
         static Vector2 Bezier(Vector2 a, Vector2 b, Vector2 c, float t)
@@ -141,5 +143,7 @@ namespace Platuva.CameraControl
             float u = 1f - t;
             return u * u * a + 2f * u * t * b + t * t * c;
         }
+        
+        public void AddShake(Vector3 offset) => shakeOffset = offset;
     }
 }
