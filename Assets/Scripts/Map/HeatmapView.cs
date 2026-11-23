@@ -26,6 +26,8 @@ namespace Platuva.Map
 
         void OnDisable() => Tile.Heatmap = false;
 
+        public KeyCode ToggleKey => toggleKey;
+
         void OnGUI()
         {
             if (!board || !cam) return;
@@ -80,6 +82,8 @@ namespace Platuva.Map
         // Top center hint and color key
         void DrawLegend(float s)
         {
+            // The Greek HUD has its own key
+            if (Hud.CanvasHud) return;
             bool on = Tile.Heatmap;
             float width = (on ? 390f : 200f) * s;
             var area = new Rect((Screen.width - width) * 0.5f, 10 * s, width, 34 * s);

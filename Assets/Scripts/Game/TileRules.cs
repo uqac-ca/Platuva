@@ -35,7 +35,7 @@ namespace Platuva.Game
             foreach (var hex in hexes)
             {
                 if (board.Contains(hex)) continue;
-                reason = "Outside the board";
+                reason = "Hors du plateau";
                 return Placement.Invalid;
             }
 
@@ -46,7 +46,7 @@ namespace Platuva.Game
             if (filled == 0) return CheckExpand(hexes, out reason);
             if (filled == hexes.Length) return CheckEruption(hexes, rotation, out reason);
 
-            reason = "Can't leave a gap under the tile";
+            reason = "Pas de vide sous la tuile";
             return Placement.Invalid;
         }
 
@@ -57,7 +57,7 @@ namespace Platuva.Game
             {
                 // The first tile goes in the middle of the table
                 if (System.Array.IndexOf(hexes, Center) >= 0) return Placement.First;
-                reason = "The first tile must cover the center";
+                reason = "La première tuile doit couvrir le centre";
                 return Placement.Invalid;
             }
 
@@ -65,7 +65,7 @@ namespace Platuva.Game
             foreach (var dir in Hex.Directions)
                 if (board.TryGetCell(hex + dir, out _)) return Placement.Expand;
 
-            reason = "Must touch the island";
+            reason = "Doit toucher l'île";
             return Placement.Invalid;
         }
 
@@ -76,13 +76,13 @@ namespace Platuva.Game
 
             if (under.Biome != volcano)
             {
-                reason = "The volcano must land on a volcano";
+                reason = "Le volcan doit se poser sur un volcan";
                 return Placement.Invalid;
             }
 
             if (under.Rotation == ((rotation % 6) + 6) % 6)
             {
-                reason = "The volcano must face another way";
+                reason = "Le volcan doit être orienté autrement";
                 return Placement.Invalid;
             }
 
@@ -92,7 +92,7 @@ namespace Platuva.Game
                 board.TryGetCell(hex, out var cell);
                 if (cell.Level != under.Level)
                 {
-                    reason = "Can't leave a gap under the tile";
+                    reason = "Pas de vide sous la tuile";
                     return Placement.Invalid;
                 }
                 covered.Add(cell.TileIndex);
@@ -100,7 +100,7 @@ namespace Platuva.Game
 
             if (covered.Count < 2)
             {
-                reason = "Must cover at least two tiles";
+                reason = "Doit couvrir au moins deux tuiles";
                 return Placement.Invalid;
             }
 

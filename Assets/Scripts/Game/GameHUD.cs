@@ -19,6 +19,8 @@ namespace Platuva.Game
 
         void OnGUI()
         {
+            // The Greek fresco HUD (UI.GreekHud) draws the same information
+            if (Hud.CanvasHud) return;
             // Online and not in a game yet: the lobby panel says what to do
             if (!game.IsLocal && game.Current == GameLoop.Phase.NotStarted && string.IsNullOrEmpty(game.Problem)) return;
 

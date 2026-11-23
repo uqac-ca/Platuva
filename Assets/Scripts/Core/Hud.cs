@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace Platuva.Core
 {
@@ -31,6 +32,9 @@ namespace Platuva.Core
         // Label with rich text and word wrap, scaled like the skin
         public static GUIStyle Rich => rich;
 
+        // True while a Canvas HUD (UI.GreekHud) draws the game panels: the IMGUI panels it replaces step aside
+        public static bool CanvasHud { get; set; }
+
         // Call first in OnGUI: applies the scaled skin
         public static void Begin()
         {
@@ -59,7 +63,8 @@ namespace Platuva.Core
                 var mouse = MouseGui;
                 foreach (var panel in panels.Values)
                     if (Fresh(panel.frame) && panel.rect.Contains(mouse)) return true;
-                return false;
+                // Canvas panels block the clicks too
+                return CanvasHud && EventSystem.current && EventSystem.current.IsPointerOverGameObject();
             }
         }
 

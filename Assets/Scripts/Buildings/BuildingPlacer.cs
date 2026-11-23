@@ -15,14 +15,14 @@ namespace Platuva.Buildings
         // The build actions, in key order 1-3
         const int ActionCount = 3;
 
-        static readonly string[] ActionNames = { "Huts", "Temple", "Tower" };
+        static readonly string[] ActionNames = { "Huttes", "Temple", "Tour" };
         static readonly BuildingType[] ActionTypes = { BuildingType.Hut, BuildingType.Temple, BuildingType.Tower };
         static readonly string[] ActionHints =
         {
-            "Next to your village: every free hex of that terrain touching it gets huts (as many per hex as its level)\n" +
-            "Elsewhere: one hut on a free level 1 hex, a new village\nHold Shift for a single hut next to your village",
-            "Next to your village of 3+ hexes that has no temple, any level",
-            "Level 3+ hex next to your village that has no tower"
+            "Contre ton village : des huttes sur tout hexagone libre de ce terrain, autant que son niveau\n" +
+            "Ailleurs : une hutte sur un hexagone libre de niveau 1 (nouveau village)\nMaj : une seule hutte contre ton village",
+            "Contre ton village d'au moins 3 hexagones et sans temple, à n'importe quel niveau",
+            "Hexagone de niveau 3 ou plus contre ton village, s'il n'a pas de tour"
         };
 
         [SerializeField] Settlements settlements;
@@ -47,6 +47,17 @@ namespace Platuva.Buildings
         public BuildMove HoverMove { get; private set; }
 
         public bool IsPointerOverPanel => Hud.IsPointerOver(this);
+
+        // For other UIs (UI.GreekHud): the actions, the selected one, and picking one
+        public static int ActionTotal => ActionCount;
+        public static string ActionName(int action) => ActionNames[action];
+        public static string ActionHint(int action) => ActionHints[action];
+        public static BuildingType ActionType(int action) => ActionTypes[action];
+        public int SelectedAction => selected;
+        public void SelectAction(int action)
+        {
+            if (action >= 0 && action < ActionCount) Select(action);
+        }
 
         void Start()
         {
@@ -181,7 +192,7 @@ namespace Platuva.Buildings
 
         void OnGUI()
         {
-            if (settlements.PlayerCount == 0) return;
+            if (settlements.PlayerCount == 0 || Hud.CanvasHud) return;
 
             Hud.Begin();
             float s = Hud.Scale;
@@ -196,14 +207,14 @@ namespace Platuva.Buildings
                 string turn = Active && i == Player ? "> " : "";
                 string state = stock.Eliminated ? "   OUT" : "";
                 GUI.contentColor = view.PlayerColor(i);
-                GUILayout.Label($"{turn}Player {i + 1}    huts {stock.Huts}   temples {stock.Temples}   towers {stock.Towers}{state}");
+                GUILayout.Label($"{turn}Joueur {i + 1}    huttes {stock.Huts}   temples {stock.Temples}   tours {stock.Towers}{state}");
             }
             GUI.contentColor = Color.white;
 
             int winner = settlements.Winner;
             if (winner >= 0)
             {
-                GUILayout.Label($"Player {winner + 1} wins!");
+                GUILayout.Label($"Le joueur {winner + 1} gagne !");
             }
             else if (Active)
             {
@@ -214,7 +225,7 @@ namespace Platuva.Buildings
                     if (GUILayout.Toggle(isSelected, ActionNames[i], GUI.skin.button) && !isSelected) Select(i);
                 }
                 GUILayout.EndHorizontal();
-                GUILayout.Label("1-3 or buttons to pick, LMB to build", Hud.Rich);
+                GUILayout.Label("1-3 ou boutons pour choisir, clic gauche pour construire", Hud.Rich);
                 GUILayout.Label(ActionHints[selected], Hud.Rich);
             }
             GUILayout.EndArea();

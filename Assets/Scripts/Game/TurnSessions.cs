@@ -56,7 +56,7 @@ namespace Platuva.Game
         public int CurrentPlayer => moves.Count % PlayerCount;
         public bool IsMyTurn => true;
         public string Seed { get; }
-        public string PlayerName(int player) => $"Player {player + 1}";
+        public string PlayerName(int player) => $"Joueur {player + 1}";
         public void SubmitMove(string payload)
         {
             moves.Add(payload);
@@ -82,6 +82,8 @@ namespace Platuva.Game
         public int PlayerCount => lobby.TurnOrder.Length;
         public int CurrentPlayer => Array.IndexOf(lobby.TurnOrder, lobby.TurnPlayerId);
         public bool IsMyTurn => lobby.IsMyTurn;
+        // Seat of this machine in the turn order, -1 when it does not play
+        public int MyPlayer => lobby ? Array.IndexOf(lobby.TurnOrder, lobby.PlayerId) : -1;
         public string Seed => lobby.GameId;
 
         public string PlayerName(int player)

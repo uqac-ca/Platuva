@@ -58,7 +58,8 @@ namespace Platuva.Game
 
         void OnGUI()
         {
-            if (!running) return;
+            // The clepsydra of the Greek HUD shows the time instead
+            if (!running || Hud.CanvasHud) return;
 
             Hud.Begin();
             float s = Hud.Scale;

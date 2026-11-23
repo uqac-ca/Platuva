@@ -192,12 +192,12 @@ namespace Platuva.Game
             int players = session.PlayerCount;
             if (players < 2 || players > 4)
             {
-                Problem = $"Platuva needs 2 to 4 players, this game has {players}";
+                Problem = $"Platuva se joue de 2 à 4 joueurs, cette partie en a {players}";
                 return false;
             }
             if (!board || !tilePrefab || !biomes || !settlements || !builder || !tilePlacer)
             {
-                Problem = "GameLoop has empty fields in the Inspector";
+                Problem = "GameLoop a des champs vides dans l'Inspector";
                 return false;
             }
 
