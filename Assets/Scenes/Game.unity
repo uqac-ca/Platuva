@@ -977,12 +977,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   board: {fileID: 1465925007}
-  particlePrefab: {fileID: 2742835086119593145, guid: b8f4506ec62916c42872625466f32615, type: 3}
+  particlePrefab: {fileID: 2742835086119593145, guid: de18cfaf3c8b13d44b99959989897ff9, type: 3}
   particlePerHex: 50
-  heightOffset: -0.3
+  heightOffset: -1.7
   particleSizeScale: 3
   defaultDustColor: {r: 0.85, g: 0.8, b: 0.7, a: 0.85}
-  overridePrefabColor: 1
+  overridePrefabColor: 0
 --- !u!114 &2104554267
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1000,9 +1000,9 @@ MonoBehaviour:
   particlesPerBuilding: 18
   heightOffset: -0.02
   defaultSmokeColor: {r: 0.82, g: 0.78, b: 0.72, a: 0.75}
-  overridePrefabColor: 1
-  revealAtLifetimeRatio: 0.2
-  revealPopDuration: 1
+  overridePrefabColor: 0
+  delayBuildingReveal: 0.65
+  durationBuildingPop: 0.25
 --- !u!114 &2104554268
 MonoBehaviour:
   m_ObjectHideFlags: 0

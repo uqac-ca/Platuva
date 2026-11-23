@@ -16,8 +16,8 @@ namespace Platuva.Game
         [SerializeField] float heightOffset = 0f;
         [SerializeField] Color defaultSmokeColor = new Color(0.82f, 0.78f, 0.72f, 0.75f);
         [SerializeField] bool overridePrefabColor;
-        [SerializeField] float revealAtLifetimeRatio = 0.65f;
-        [SerializeField] float revealPopDuration = 0.25f;
+        [SerializeField] float delayBuildingReveal = 0.65f;
+        [SerializeField] float durationBuildingPop = 0.25f;
 
         ParticleSystem fallbackSystem;
 
@@ -47,7 +47,7 @@ namespace Platuva.Game
                 Vector3 worldPos = board.transform.TransformPoint(localPos);
 
                 float effectLife = SpawnAt(worldPos, defaultSmokeColor, typeScale);
-                StartCoroutine(NotifyRevealAfter(hex, effectLife * revealAtLifetimeRatio));
+                StartCoroutine(NotifyRevealAfter(hex, effectLife * delayBuildingReveal));
             }
         }
 
@@ -98,7 +98,7 @@ namespace Platuva.Game
         IEnumerator NotifyRevealAfter(Hex hex, float delay)
         {
             if (delay > 0f) yield return new WaitForSeconds(delay);
-            GameEffectsEvents.RaisedBuildingRevealed(new BuildingRevealEvent(hex, revealPopDuration));
+            GameEffectsEvents.RaisedBuildingRevealed(new BuildingRevealEvent(hex, durationBuildingPop));
         }
 
         // Emits from underneath the building footprint and drifts outward and gently upward
