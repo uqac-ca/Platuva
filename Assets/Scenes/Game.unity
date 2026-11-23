@@ -254,6 +254,17 @@ Camera:
   m_CorrespondingSourceObject: {fileID: 5450004364584972405, guid: 275c1e06faa9ce9489f6358942a25498, type: 3}
   m_PrefabInstance: {fileID: 399665042}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &834981862 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 8380786861213988379, guid: 275c1e06faa9ce9489f6358942a25498, type: 3}
+  m_PrefabInstance: {fileID: 399665042}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e2cdc478517b1b84788aca405cfebef2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!108 &917732020 stripped
 Light:
   m_CorrespondingSourceObject: {fileID: 6675396755135960997, guid: a69525d4cc2197246a9917820567dda5, type: 3}
@@ -704,6 +715,7 @@ MonoBehaviour:
   session: {fileID: 0}
   logo: {fileID: 2800000, guid: b4b3a5212217fae458815c13a0225fcc, type: 3}
   logoWidth: 760
+  fadeIn: 0.45
 --- !u!4 &1900636586
 Transform:
   m_ObjectHideFlags: 0
@@ -799,6 +811,9 @@ GameObject:
   - component: {fileID: 2104554259}
   - component: {fileID: 2104554258}
   - component: {fileID: 2104554265}
+  - component: {fileID: 2104554266}
+  - component: {fileID: 2104554267}
+  - component: {fileID: 2104554268}
   m_Layer: 0
   m_Name: Game
   m_TagString: Untagged
@@ -838,6 +853,7 @@ MonoBehaviour:
   settlements: {fileID: 2104554263}
   builder: {fileID: 2104554261}
   tilePlacer: {fileID: 2104554260}
+  turnTransitionDelay: 0.65
   localGame: 0
   localPlayers: 2
   localTurnSeconds: 60
@@ -944,6 +960,63 @@ MonoBehaviour:
   board: {fileID: 1465925007}
   cam: {fileID: 834981861}
   toggleKey: 9
+--- !u!114 &2104554266
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2104554257}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 941492532b7ea2845a8a48a491ff3f21, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  board: {fileID: 1465925007}
+  particlePrefab: {fileID: 2742835086119593145, guid: b8f4506ec62916c42872625466f32615, type: 3}
+  particlePerHex: 50
+  heightOffset: -0.3
+  particleSizeScale: 3
+  defaultDustColor: {r: 0.85, g: 0.8, b: 0.7, a: 0.85}
+  overridePrefabColor: 1
+--- !u!114 &2104554267
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2104554257}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1241022d4602d0d478274244a1845fbc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  board: {fileID: 1465925007}
+  particlePrefab: {fileID: 2742835086119593145, guid: b8f4506ec62916c42872625466f32615, type: 3}
+  particlesPerBuilding: 18
+  heightOffset: -0.02
+  defaultSmokeColor: {r: 0.82, g: 0.78, b: 0.72, a: 0.75}
+  overridePrefabColor: 1
+  revealAtLifetimeRatio: 0.2
+  revealPopDuration: 1
+--- !u!114 &2104554268
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2104554257}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eb55fc52507f35444814259b630faa3a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  mapCamera: {fileID: 834981862}
+  targetCamera: {fileID: 0}
+  baseIntensity: 0.22
+  intensityPerLevel: 0.05
+  duration: 0.35
+  frequency: 28
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

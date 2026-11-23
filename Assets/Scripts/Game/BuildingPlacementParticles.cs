@@ -13,9 +13,11 @@ namespace Platuva.Game
         [SerializeField] ParticleSystem particlePrefab;
         [SerializeField] int particlesPerBuilding = 18;
         // Start slightly below the surface so smoke squeezes out underneath the building base
-        [SerializeField] float heightOffset = -0.02f;
+        [SerializeField] float heightOffset = 0f;
         [SerializeField] Color defaultSmokeColor = new Color(0.82f, 0.78f, 0.72f, 0.75f);
         [SerializeField] bool overridePrefabColor;
+        [SerializeField] float revealAtLifetimeRatio = 0.65f;
+        [SerializeField] float revealPopDuration = 0.25f;
 
         ParticleSystem fallbackSystem;
 
@@ -44,7 +46,8 @@ namespace Platuva.Game
                 Vector3 localPos = board.SurfacePoint(hex) + Vector3.up * heightOffset;
                 Vector3 worldPos = board.transform.TransformPoint(localPos);
 
-                SpawnAt(worldPos, defaultSmokeColor, typeScale);
+                float effectLife = SpawnAt(worldPos, defaultSmokeColor, typeScale);
+                StartCoroutine(NotifyRevealAfter(hex, effectLife * revealAtLifetimeRatio));
             }
         }
 
@@ -58,7 +61,7 @@ namespace Platuva.Game
             };
         }
 
-        void SpawnAt(Vector3 worldPos, Color color, float scale)
+        float SpawnAt(Vector3 worldPos, Color color, float scale)
         {
             float sizeFactor = Mathf.Max(0.25f, board ? board.HexSize : 1f) * scale;
 
@@ -70,9 +73,9 @@ namespace Platuva.Game
                 var main = instance.main;
                 if (overridePrefabColor) main.startColor = color;
                 instance.Play();
-                StartCoroutine(CleanupAfter(instance.gameObject,
-                    main.duration + main.startLifetime.constantMax + 0.5f));
-                return;
+                float totalLife = main.duration + main.startLifetime.constantMax;
+                StartCoroutine(CleanupAfter(instance.gameObject,  totalLife + 0.5f));
+                return totalLife;
             }
 
             // Reuse a single runtime system for lightweight smoke bursts
@@ -82,12 +85,20 @@ namespace Platuva.Game
 
             var emitParams = new ParticleSystem.EmitParams { position = worldPos, startColor = color };
             fallbackSystem.Emit(emitParams, particlesPerBuilding);
+            
+            return fallbackSystem.main.startLifetime.constantMax;
         }
 
         static IEnumerator CleanupAfter(GameObject target, float delay)
         {
             yield return new WaitForSeconds(delay);
             if (target) Destroy(target);
+        }
+
+        IEnumerator NotifyRevealAfter(Hex hex, float delay)
+        {
+            if (delay > 0f) yield return new WaitForSeconds(delay);
+            GameEffectsEvents.RaisedBuildingRevealed(new BuildingRevealEvent(hex, revealPopDuration));
         }
 
         // Emits from underneath the building footprint and drifts outward and gently upward

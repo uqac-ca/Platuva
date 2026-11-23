@@ -1,4 +1,6 @@
 using Platuva.Map;
+using Platuva.Game;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Platuva.Buildings
@@ -33,6 +35,7 @@ namespace Platuva.Buildings
 
         Transform root;
         bool dirty = true;
+        readonly HashSet<Hex> pendingAnimations = new HashSet<Hex>();
 
         public Color PlayerColor(int player)
         {
@@ -53,9 +56,25 @@ namespace Platuva.Buildings
             root.SetParent(settlements.Board.transform, false);
         }
 
-        void OnEnable() => settlements.Changed += MarkDirty;
-        void OnDisable() => settlements.Changed -= MarkDirty;
+        void OnEnable()
+        {
+            settlements.Changed += MarkDirty;
+            GameEffectsEvents.BuildingPlaced += OnBuildingPlaced;
+        }
+
+        void OnDisable()
+        {
+            settlements.Changed -= MarkDirty;
+            GameEffectsEvents.BuildingPlaced -= OnBuildingPlaced;
+        }
+
         void MarkDirty() => dirty = true;
+
+        void OnBuildingPlaced(BuildingPlacedEvent e)
+        {
+            if(e.IsReplay || e.Targets == null) return;
+            for(int i = 0; i < e.Targets.Count; i++) pendingAnimations.Add(e.Targets[i]);
+        }
 
         // Rebuilt from scratch, simple and never out of sync
         void LateUpdate()
@@ -65,7 +84,12 @@ namespace Platuva.Buildings
 
             foreach (Transform child in root) Destroy(child.gameObject);
             foreach (var pair in settlements.Buildings)
-                Tint(Create(pair.Value.Type, pair.Value.Count, pair.Key, root), PlayerColor(pair.Value.Owner));
+            {
+                var shape = Create(pair.Value.Type, pair.Value.Count, pair.Key, root);
+                Tint(shape, PlayerColor(pair.Value.Owner));
+                if (pendingAnimations.Remove(pair.Key))
+                    shape.AddComponent<BuildingSpawnAnimator>().Init(pair.Key, shape.transform.localScale);
+            }
         }
 
         public GameObject Create(BuildingType type, int count, Hex hex, Transform parent)
@@ -158,6 +182,55 @@ namespace Platuva.Buildings
             part.transform.localPosition = bottom + Vector3.up * (size.y * 0.5f);
             // Unity cylinders are 2 units tall
             part.transform.localScale = type == PrimitiveType.Cylinder ? new Vector3(size.x, size.y * 0.5f, size.z) : size;
+        }
+    }
+    
+    // Animates a newly placed building from hidden to full scale when its smoke clears
+    public class BuildingSpawnAnimator : MonoBehaviour
+    {
+        Hex hex;
+        Vector3 targetScale;
+        float popDuration = 0.25f;
+        float elapsed;
+        bool revealed;
+        float fallbackRevealAt;
+
+        public void Init(Hex hex, Vector3 targetScale, float maxWait = 1.5f)
+        {
+            this.hex = hex;
+            this.targetScale = targetScale;
+            fallbackRevealAt = Time.time + maxWait;
+            transform.localScale = Vector3.zero;
+        }
+
+        void OnEnable() => GameEffectsEvents.BuildingRevealed += OnRevealReady;
+        void OnDisable() => GameEffectsEvents.BuildingRevealed -= OnRevealReady;
+
+        void OnRevealReady(BuildingRevealEvent e)
+        {
+            if (!e.Hex.Equals(hex)) return;
+            popDuration = Mathf.Max(0.05f, e.PopDuration);
+            revealed = true;
+        }
+
+        void Update()
+        {
+            if (!revealed && Time.time >= fallbackRevealAt)
+                revealed = true;
+
+            if (!revealed) return;
+
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / popDuration);
+            // Smooth overshoot curve so the building pops cleanly out of the smoke
+            float s = 1f - Mathf.Pow(1f - t, 3f) * Mathf.Cos(t * Mathf.PI * 0.5f);
+            transform.localScale = targetScale * s;
+
+            if (t >= 1f)
+            {
+                transform.localScale = targetScale;
+                Destroy(this);
+            }
         }
     }
 }

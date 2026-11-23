@@ -15,11 +15,13 @@ namespace Platuva.Game
         public static event Action<CatastropheEvent> CatastropheTriggered;
         public static event Action<HutsCrushedEvent> HutsCrushed;
         public static event Action<BuildingPlacedEvent> BuildingPlaced;
+        public static event Action<BuildingRevealEvent> BuildingRevealed;
         
         public static void RaiseTilePlaced(TilePlacedEvent e) => TilePlaced?.Invoke(e);
         public static void RaiseCatastropheTriggered(CatastropheEvent e) => CatastropheTriggered?.Invoke(e);
         public static void RaiseHutsCrushed(HutsCrushedEvent e) => HutsCrushed?.Invoke(e);
         public static void RaiseBuildingPlaced(BuildingPlacedEvent e) => BuildingPlaced?.Invoke(e);
+        public static void RaisedBuildingRevealed(BuildingRevealEvent e) => BuildingRevealed?.Invoke(e);
     }
     
     public readonly struct TilePlacedEvent
@@ -105,6 +107,18 @@ namespace Platuva.Game
             Expand = expand;
             Targets = targets;
             IsReplay = isReplay;
+        }
+    }
+
+    public readonly struct BuildingRevealEvent
+    {
+        public readonly Hex Hex;
+        public readonly float PopDuration;
+
+        public BuildingRevealEvent(Hex hex, float popDuration)
+        {
+            Hex = hex;
+            PopDuration = popDuration;
         }
     }
 }

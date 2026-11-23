@@ -13,6 +13,7 @@ namespace Platuva.Game
         [SerializeField] ParticleSystem particlePrefab;
         [SerializeField] int particlePerHex = 20;
         [SerializeField] float heightOffset = 0.05f;
+        [SerializeField, Min(0.05f)] float particleSizeScale = 1f;
         [SerializeField] private Color defaultDustColor = new Color(0.85f, 0.80f, 0.70f, 0.85f);
         [SerializeField] bool overridePrefabColor;
         
@@ -31,18 +32,27 @@ namespace Platuva.Game
         void OnTilePlaced(TilePlacedEvent e)
         {
             if (e.IsReplay || !board || e.Cells == null) return;
+
+            Vector3 sumLocal = Vector3.zero;
+            int validCount = 0;
             
             // Spawn on each hex so cloud emerges from under the full tile 
             for (int i = 0; i < e.Cells.Length; i++)
             {
                 var hex = e.Cells[i];
                 if (!board.TryGetCell(hex, out var cell)) continue;
-                
-                Vector3 localPos = board.SurfacePoint(hex) +Vector3.up * heightOffset;
-                Vector3 worldPos = board.transform.TransformPoint(localPos);
 
-                SpawnAt(worldPos, defaultDustColor, e.Level);
+                sumLocal += board.SurfacePoint(hex);
+                validCount++;
+
             }
+            if(validCount == 0) return;
+            
+            // Centroid of the tile
+            Vector3 centerLocal = sumLocal / validCount + Vector3.up * heightOffset;
+            Vector3 worldPos = board.transform.TransformPoint(centerLocal);
+
+            SpawnAt(worldPos, defaultDustColor, e.Level);
         }
 
         void SpawnAt(Vector3 worldPos, Color color, int level)
@@ -87,6 +97,7 @@ namespace Platuva.Game
             main.loop = false;
             main.playOnAwake = false;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 0.95f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.08f * particleSizeScale, 0.18f * particleSizeScale);
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.4f, 1.1f);
             main.startSize = new ParticleSystem.MinMaxCurve(0.25f, 0.55f);
             main.gravityModifier = -0.15f;
