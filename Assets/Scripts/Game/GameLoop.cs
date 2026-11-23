@@ -25,6 +25,7 @@ namespace Platuva.Game
         [SerializeField] Settlements settlements;
         [SerializeField] BuildingPlacer builder;
         [SerializeField] TileTurnPlacer tilePlacer;
+        [SerializeField] private float turnTransitionDelay = 0.65f;
 
         [Header("Session")]
         [Tooltip("Everyone plays on this machine, no network")]
@@ -56,6 +57,8 @@ namespace Platuva.Game
         // Live text of the other player last shown
         string shownLive;
         string gameId;
+        
+        float nextTurnAt;
 
         public Phase Current { get; private set; } = Phase.NotStarted;
         public bool IsLocal => localGame;
@@ -148,7 +151,10 @@ namespace Platuva.Game
             switch (Current)
             {
                 case Phase.Waiting:
-                    if (session.IsMyTurn) BeginMyTurn();
+                    if (session.IsMyTurn)
+                    {
+                        if(Time.time >= nextTurnAt) BeginMyTurn();
+                    }
                     else ShowOtherTurn();
                     break;
 
@@ -229,6 +235,7 @@ namespace Platuva.Game
             board.Clear();
             settlements.Begin(session.PlayerCount);
             applied = drawn = 0;
+            nextTurnAt = 0f;
             ClearOverlay();
             Current = Phase.Waiting;
 
@@ -282,7 +289,11 @@ namespace Platuva.Game
             HideOtherTurn();
 
             for (; applied < moves.Count; applied++) ApplyMove(moves[applied]);
-            if (Current != Phase.Over) Current = Phase.Waiting;
+            if (Current != Phase.Over)
+            {
+                Current = Phase.Waiting;
+                nextTurnAt = Time.time + turnTransitionDelay;
+            }
             CheckEnd();
         }
 
