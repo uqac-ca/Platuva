@@ -64,7 +64,7 @@ namespace Platuva.UI
         Text codeText, stateText, syncText, turnTimeText, turnText, hintText;
         Button copyButton, startButton, leaveButton;
         Text startLabel, leaveLabel;
-        GameObject timeRow, startBlock, turnBlock;
+        GameObject startBlock, turnBlock;
         RectTransform playersList;
         readonly List<PlayerRow> rows = new List<PlayerRow>();
         readonly List<TimeButton> timeButtons = new List<TimeButton>();
@@ -440,7 +440,6 @@ namespace Platuva.UI
             turnTimeText = Label("TurnTime", stack, body, 20, Ink, TextAnchor.MiddleLeft);
             // Same height as the other buttons: a taller, easier target than a cramped short row
             var times = Row("Times", stack, ButtonHeight, 6f);
-            timeRow = times.gameObject;
             foreach (int seconds in LobbySession.TurnTimeChoices)
             {
                 var button = PaintedButton(times, ShortTimeText(seconds), 0f, 16, out _);
@@ -511,7 +510,10 @@ namespace Platuva.UI
                 if (back && back.transform.GetSiblingIndex() != 0) back.transform.SetAsFirstSibling();
 
             if (!session) session = LobbySession.Instance;
-            bool show = session && !SceneFlow.LocalTest;
+            // Hidden entirely once a game is running: the board and GreekHud own the screen then, and
+            // room controls (kick, turn time, close/leave the room) have no business being reachable
+            // mid-game. Lobby is lobby, game is game.
+            bool show = session && !SceneFlow.LocalTest && session.Current != LobbySession.Phase.Game;
             fade.gameObject.SetActive(show);
             if (!show)
             {
@@ -520,29 +522,25 @@ namespace Platuva.UI
             }
 
             var phase = session.Current;
-            bool game = phase == LobbySession.Phase.Game;
-            bool inRoom = phase == LobbySession.Phase.Room || game;
+            bool inRoom = phase == LobbySession.Phase.Room;
 
             Show(offlineSection, phase == LobbySession.Phase.Offline);
             Show(infoSection, phase == LobbySession.Phase.Connecting || phase == LobbySession.Phase.Busy);
             Show(menuSection, phase == LobbySession.Phase.Menu);
             Show(roomSection, inRoom);
             Show(backSection, !inRoom);
-            // During a game the panel is a small reminder under the height map key of GreekHud
-            Show(title.gameObject, !game);
-            Show(line, !game);
             infoText.text = phase == LobbySession.Phase.Connecting ? "Connexion..." : "Un instant...";
             statusText.text = session.Status ?? "";
             Show(statusText.gameObject, !string.IsNullOrEmpty(session.Status));
 
             if (phase == LobbySession.Phase.Menu) UpdateMenu();
-            if (inRoom) UpdateRoom(game);
+            if (inRoom) UpdateRoom();
 
-            Animate(game);
+            Animate();
         }
 
         // Slides in from the left after a short delay, slides back out when leaving to the main menu
-        void Animate(bool game)
+        void Animate()
         {
             float dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
             age += dt;
@@ -561,7 +559,7 @@ namespace Platuva.UI
             }
             fade.alpha = k;
             fade.blocksRaycasts = k > 0.95f && outro < 0f;
-            panel.anchoredPosition = new Vector2(24f - 90f * (1f - k), game ? -70f : -24f);
+            panel.anchoredPosition = new Vector2(24f - 90f * (1f - k), -24f);
         }
 
         void UpdateMenu()
@@ -571,16 +569,15 @@ namespace Platuva.UI
             SetUsable(joinButton, !string.IsNullOrEmpty(codeField.text));
         }
 
-        void UpdateRoom(bool game)
+        // Only called in the waiting room (Phase.Room): never during a game, see Update()
+        void UpdateRoom()
         {
             codeText.text = $"<color=#ffc53d><b>{session.Code}</b></color>";
             if (copyLabelText.text != "Copier" && Time.unscaledTime - copiedAt > 1.5f) copyLabelText.text = "Copier";
-            stateText.text = game ? "En partie" : $"Salle d'attente  ({session.Players.Count}/{session.MaxPlayers})";
+            stateText.text = $"Salle d'attente  ({session.Players.Count}/{session.MaxPlayers})";
             syncText.text = session.Realtime ? "● synchronisation en direct" : "● synchronisation lente";
             syncText.color = session.Realtime ? Live : Gold;
 
-            // Players: host and self tagged, the one to play in gold during a game
-            string turn = session.TurnPlayerId;
             var players = session.Players;
             for (int i = 0; i < players.Count; i++)
             {
@@ -591,14 +588,13 @@ namespace Platuva.UI
                 string label = session.NameOf(player);
                 if (player.Id == session.HostId) label += "  <i>(hôte)</i>";
                 if (player.Id == session.PlayerId) label += "  <i>(toi)</i>";
-                row.Name.text = player.Id == turn ? $"<color=#ffc53d><b>{label}</b></color>" : label;
+                row.Name.text = label;
                 Show(row.Kick.gameObject, session.CanKick && player.Id != session.PlayerId);
             }
             for (int i = players.Count; i < rows.Count; i++) Show(rows[i].Root, false);
 
             int current = session.TurnSeconds;
             turnTimeText.text = $"Temps par tour : <b>{TimeText(current)}</b>";
-            Show(timeRow, !game);
             bool host = session.IsHost;
             foreach (var time in timeButtons)
             {
@@ -607,20 +603,14 @@ namespace Platuva.UI
                 SetUsable(time.Button, host || chosen);
             }
 
-            Show(startBlock, !game && host);
-            Show(turnBlock, game || !host);
-            if (!game && host)
+            Show(startBlock, host);
+            Show(turnBlock, !host);
+            if (host)
             {
                 bool enough = players.Count >= LobbySession.MinPlayers;
                 SetUsable(startButton, enough);
                 hintText.text = enough ? "" : $"Il faut au moins {LobbySession.MinPlayers} joueurs";
                 Show(hintText.gameObject, !enough);
-            }
-            else if (game)
-            {
-                turnText.text = session.IsMyTurn ? "<b>À ton tour</b>"
-                    : turn == session.PlayerId ? "Envoi du coup..."
-                    : $"En attente de {session.NameOf(turn)}...";
             }
             else
             {

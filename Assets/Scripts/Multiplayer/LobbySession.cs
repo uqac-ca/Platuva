@@ -457,6 +457,7 @@ namespace Platuva.Multiplayer
             }
 
             var data = new Dictionary<string, DataObject>();
+            bool unlock = false;
 
             if (Time.unscaledTime >= nextAlive)
             {
@@ -465,7 +466,14 @@ namespace Platuva.Multiplayer
             }
 
             string appended = null;
-            if (Current == Phase.Game)
+            if (Current == Phase.Game && lobby.Players.Count <= 1)
+            {
+                // Everyone else left or timed out: nothing to play, back to the waiting room like EndGame()
+                data[KeyState] = Member(StateRoom);
+                data[KeyMoves] = Member(NoValue);
+                unlock = true;
+            }
+            else if (Current == Phase.Game)
             {
                 string turn = GetData(KeyTurn);
                 var turnPlayer = lobby.Players.Find(p => p.Id == turn);
@@ -503,7 +511,9 @@ namespace Platuva.Multiplayer
 
             if (data.Count > 0)
             {
-                SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, new UpdateLobbyOptions { Data = data }));
+                var options = new UpdateLobbyOptions { Data = data };
+                if (unlock) options.IsLocked = false;
+                SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, options));
                 if (appended != null && pendingMove == appended) pendingMove = null;
             }
 
