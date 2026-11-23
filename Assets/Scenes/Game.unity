@@ -604,6 +604,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: Board
       objectReference: {fileID: 0}
+    - target: {fileID: 7183953026753874320, guid: 8253d3a6bc850744f8d67e3990ef95db, type: 3}
+      propertyPath: islandMaterial
+      value: 
+      objectReference: {fileID: 2100000, guid: 1f8309fcd0abaac41940c9a8bae11840, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []

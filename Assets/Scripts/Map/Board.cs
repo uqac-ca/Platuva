@@ -26,6 +26,16 @@ namespace Platuva.Map
         [Tooltip("The first tile covers this hex")]
         [SerializeField] Color centerColor = new Color(0.93f, 0.76f, 0.28f);
 
+        [Header("Island")]
+        [Tooltip("Platuva/IslandGround material: the board stands on a small island with beaches. Empty for the old flat hex ground")]
+        [SerializeField] Material islandMaterial;
+        [Tooltip("Where the sea is in game, must match MenuBackdrop")]
+        [SerializeField] float seaLevel = -0.65f;
+        [Tooltip("How far the island mesh goes past its shore, the rest is under the sea")]
+        [SerializeField] float islandReach = 8f;
+        [SerializeField] float islandStep = 0.45f;
+        [SerializeField] int islandSeed = 7;
+
         readonly Dictionary<Hex, Cell> cells = new Dictionary<Hex, Cell>();
         readonly List<Tile> tiles = new List<Tile>();
 
@@ -56,27 +66,9 @@ namespace Platuva.Map
         {
             const float Thickness = 0.05f;
             var cell = HexMesh.Prism(hexSize, Thickness);
-            var parts = new List<CombineInstance>();
-            var lines = new List<CombineInstance>();
-            var line = gridLineWidth > 0f ? HexMesh.Ring(hexSize, gridLineWidth) : null;
-            for (int q = -radius; q <= radius; q++)
-            for (int r = -radius; r <= radius; r++)
-            {
-                var hex = new Hex(q, r);
-                if (!Contains(hex) || hex.Equals(new Hex(0, 0))) continue;
-                var position = hex.ToPosition(hexSize);
-                parts.Add(new CombineInstance { mesh = cell, transform = Matrix4x4.Translate(position + Vector3.down * Thickness) });
-                if (line) lines.Add(new CombineInstance { mesh = line, transform = Matrix4x4.Translate(position + Vector3.up * 0.002f) });
-            }
 
-            AddGround("Ground", parts, groundMaterial);
-
-            if (line)
-            {
-                var lineMaterial = new Material(groundMaterial) { name = "GroundGrid" };
-                lineMaterial.color = Color.Lerp(groundMaterial.color, Color.black, 0.2f);
-                AddGround("GroundGrid", lines, lineMaterial);
-            }
+            if (islandMaterial) BuildIsland();
+            else BuildFlatGround(cell, Thickness);
 
             // Raised a bit to win over the ground
             var center = new List<CombineInstance>
@@ -94,6 +86,47 @@ namespace Platuva.Map
             var rimMaterial = new Material(groundMaterial) { name = "GroundCenterRim" };
             rimMaterial.color = Color.Lerp(centerColor, Color.black, 0.45f);
             AddGround("CenterRim", rim, rimMaterial);
+        }
+
+        // Hexes of flat ground with grid lines, used when there is no island material
+        void BuildFlatGround(Mesh cell, float thickness)
+        {
+            var parts = new List<CombineInstance>();
+            var lines = new List<CombineInstance>();
+            var line = gridLineWidth > 0f ? HexMesh.Ring(hexSize, gridLineWidth) : null;
+            for (int q = -radius; q <= radius; q++)
+            for (int r = -radius; r <= radius; r++)
+            {
+                var hex = new Hex(q, r);
+                if (!Contains(hex) || hex.Equals(new Hex(0, 0))) continue;
+                var position = hex.ToPosition(hexSize);
+                parts.Add(new CombineInstance { mesh = cell, transform = Matrix4x4.Translate(position + Vector3.down * thickness) });
+                if (line) lines.Add(new CombineInstance { mesh = line, transform = Matrix4x4.Translate(position + Vector3.up * 0.002f) });
+            }
+
+            AddGround("Ground", parts, groundMaterial);
+
+            if (line)
+            {
+                var lineMaterial = new Material(groundMaterial) { name = "GroundGrid" };
+                lineMaterial.color = Color.Lerp(groundMaterial.color, Color.black, 0.2f);
+                AddGround("GroundGrid", lines, lineMaterial);
+            }
+        }
+
+        // The island under the whole board, its shader draws the grid lines
+        void BuildIsland()
+        {
+            var material = new Material(islandMaterial) { name = "BoardIsland" };
+            material.SetFloat("_HexSize", hexSize);
+            material.SetFloat("_BoardRadius", radius);
+            material.SetFloat("_SeaLevel", seaLevel);
+            material.SetFloat("_LineWidth", gridLineWidth * 1.4f);
+
+            var go = new GameObject("Island");
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = IslandMesh.Build(hexSize, radius, seaLevel, islandReach, islandStep, islandSeed);
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
 
         void AddGround(string name, List<CombineInstance> parts, Material material)
