@@ -15,11 +15,10 @@ namespace Platuva.UI
     // Top: a Doric frieze, one metope per player (hoplite shield, name, pieces left), a laurel wreath on the player to play
     // Under it: a clepsydra for the turn timer. Bottom center: a stoa, one painted bay per build action.
     // Bottom left: a stele with the turn. Bottom right: a kylix holding the tile to place. End: Nike and the ranking.
-    // Built from code when a scene with a GameLoop loads, the art is in Resources/UI/Greece (drawn at 2x).
+    // Built from code when a scene with a GameLoop loads, the art comes from UiAssets (Addressables, drawn at 2x).
     // While it is on, the IMGUI panels of GameHUD, TimerHUD, BuildingPlacer and HeatmapView step aside (Hud.CanvasHud).
     public class GreekHud : MonoBehaviour
     {
-        const string ArtPath = "UI/Greece/";
         // Art is drawn for a 3840x2160 screen, the canvas reference is 1920x1080
         const float ArtPixelsPerUnit = 200f;
         const float FriezeScale = 0.9f;
@@ -34,8 +33,8 @@ namespace Platuva.UI
         static readonly Color Faded = new Color(0.64f, 0.58f, 0.70f);        // ash lilac
         static readonly Color Night = new Color(0.07f, 0.04f, 0.08f);        // ink on gold
         static readonly string[] GreekRanks = { "Α΄", "Β΄", "Γ΄", "Δ΄" };
-        static readonly string[] ActionIcons = { "grand_hutte", "grand_temple", "grand_tour" };
-        static readonly string[] StockIcons = { "ico_hutte", "ico_temple", "ico_tour" };
+        static readonly string[] ActionIcons = { "large_hut", "large_temple", "large_tower" };
+        static readonly string[] StockIcons = { "icon_hut", "icon_temple", "icon_tower" };
 
         // Turns the canvas HUD off, the IMGUI panels come back
         public static bool Enabled = true;
@@ -49,9 +48,9 @@ namespace Platuva.UI
         HeatmapView heatmap;
         readonly TilePreview preview = new TilePreview();
 
-        readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
         Font display, body, bodyBold;
         RectTransform root;
+        CanvasGroup shown;
 
         // Frieze
         RectTransform frieze;
@@ -132,7 +131,20 @@ namespace Platuva.UI
         static void Spawn()
         {
             if (!Enabled || FindFirstObjectByType<GreekHud>() || !FindFirstObjectByType<GameLoop>()) return;
-            if (!Resources.Load<Texture2D>(ArtPath + "frise_metope")) return;
+            // The art loads asynchronously the first time, the HUD appears when it is there.
+            // Meanwhile the IMGUI panels stay hidden, they would flash otherwise (they come back if the art cannot load)
+            Hud.CanvasHud = true;
+            UiAssets.WhenReady(Create, () => Hud.CanvasHud = false);
+        }
+
+        static void Create()
+        {
+            // The scene may have changed while the art was loading
+            if (!Enabled || FindFirstObjectByType<GreekHud>() || !FindFirstObjectByType<GameLoop>())
+            {
+                if (!FindFirstObjectByType<GreekHud>()) Hud.CanvasHud = false;
+                return;
+            }
             new GameObject("GreekHud").AddComponent<GreekHud>();
         }
 
@@ -145,9 +157,9 @@ namespace Platuva.UI
             timer = FindFirstObjectByType<TurnTimer>();
             heatmap = FindFirstObjectByType<HeatmapView>();
 
-            display = Resources.Load<Font>(ArtPath + "MarcellusSC-Regular");
-            body = Resources.Load<Font>(ArtPath + "EBGaramond-Regular");
-            bodyBold = Resources.Load<Font>(ArtPath + "EBGaramond-SemiBold");
+            display = UiAssets.Display;
+            body = UiAssets.Body;
+            bodyBold = UiAssets.BodyBold;
             if (!body) body = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (!display) display = body;
             if (!bodyBold) bodyBold = body;
@@ -166,6 +178,10 @@ namespace Platuva.UI
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             scaler.referencePixelsPerUnit = 100f;
             root = (RectTransform)canvasObject.transform;
+            // Everything is built switched on: stay invisible until the first Update has picked what to show
+            shown = canvasObject.AddComponent<CanvasGroup>();
+            shown.alpha = 0f;
+            shown.blocksRaycasts = false;
 
             BuildClepsydra();
             BuildStoa();
@@ -184,28 +200,13 @@ namespace Platuva.UI
         // Painted margin (2x pixels) kept around these sprites for their baked drop shadow
         static readonly Dictionary<string, int> Pads = new Dictionary<string, int>
         {
-            { "plaque", 18 }, { "plaque_sans_anses", 18 }, { "bouton", 16 }, { "bouton_survol", 16 }, { "bouton_presse", 16 },
-            { "stele", 20 }, { "kylix", 20 }, { "clepsydre_tondo", 18 }, { "victoire", 28 }, { "nike", 24 },
-            { "defaite", 28 }, { "casque", 24 }
+            { "plaque", 18 }, { "plaque_no_handles", 18 }, { "button", 16 }, { "button_hover", 16 }, { "button_pressed", 16 },
+            { "stele", 20 }, { "kylix", 20 }, { "clepsydra_tondo", 18 }, { "victory", 28 }, { "nike", 24 },
+            { "defeat", 28 }, { "helmet", 24 }
         };
 
-        Sprite Art(string name, Vector4 border = default)
-        {
-            if (border != Vector4.zero && Pads.TryGetValue(name, out int pad)) border += Vector4.one * pad;
-            string key = name + border;
-            if (sprites.TryGetValue(key, out var sprite)) return sprite;
-            var texture = Resources.Load<Texture2D>(ArtPath + name);
-            if (!texture)
-            {
-                Debug.LogWarning($"GreekHud: missing art {name}");
-                sprites[key] = null;
-                return null;
-            }
-            sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f),
-                ArtPixelsPerUnit, 0, SpriteMeshType.FullRect, border);
-            sprites[key] = sprite;
-            return sprite;
-        }
+        // Sprites come from the HUD atlas, their 9-slice borders (with the shadow margin) are set in the import settings
+        static Sprite Art(string name) => UiAssets.Sprite(name);
 
         // Rect placed from the top left corner of its parent, in 1080p pixels
         static RectTransform Node(string name, Transform parent, float x, float y, float width, float height)
@@ -232,18 +233,18 @@ namespace Platuva.UI
         }
 
         Image Picture(string name, Transform parent, string art, float x, float y, float width, float height,
-            Image.Type type = Image.Type.Simple, Vector4 border = default, bool blocks = false)
+            Image.Type type = Image.Type.Simple, bool blocks = false)
         {
-            var image = Paint(Node(name, parent, x, y, width, height), art, type, border);
+            var image = Paint(Node(name, parent, x, y, width, height), art, type);
             image.raycastTarget = blocks;
             return image;
         }
 
         // Paints a sprite over a holder rect. Sprites with a baked shadow go on a "Paint" child that overflows
         // the holder by the shadow margin, so the holder keeps the size of the drawn shape for its content.
-        Image Paint(RectTransform holder, string art, Image.Type type = Image.Type.Simple, Vector4 border = default)
+        Image Paint(RectTransform holder, string art, Image.Type type = Image.Type.Simple)
         {
-            var sprite = Art(art, border);
+            var sprite = Art(art);
             Image image;
             if (!sprite || !Pads.TryGetValue(art, out int pad))
             {
@@ -306,10 +307,10 @@ namespace Platuva.UI
         Image Shield(Transform parent, float centerX, float centerY, float size)
         {
             var shield = Node("Shield", parent, centerX - size * 0.5f, centerY - size * 0.5f, size, size);
-            var field = Picture("Field", shield, "bouclier_fond", 0, 0, size, size);
-            Picture("Rim", shield, "bouclier_bord", 0, 0, size, size);
-            Picture("Owl", shield, "bouclier_chouette", 0, 0, size, size);
-            Picture("Shine", shield, "bouclier_reflet", 0, 0, size, size);
+            var field = Picture("Field", shield, "shield_field", 0, 0, size, size);
+            Picture("Rim", shield, "shield_rim", 0, 0, size, size);
+            Picture("Owl", shield, "shield_owl", 0, 0, size, size);
+            Picture("Shine", shield, "shield_shine", 0, 0, size, size);
             return field;
         }
 
@@ -322,22 +323,21 @@ namespace Platuva.UI
             var owl = field.transform.parent.Find("Owl");
             if (!owl) return;
             float luminance = color.r * 0.3f + color.g * 0.59f + color.b * 0.11f;
-            owl.GetComponent<Image>().sprite = Art(luminance < 0.35f ? "bouclier_chouette_clair" : "bouclier_chouette");
+            owl.GetComponent<Image>().sprite = Art(luminance < 0.35f ? "shield_owl_light" : "shield_owl");
         }
 
         Button PaintedButton(Transform parent, float x, float y, float width, float height, out Text label)
         {
-            var pill = new Vector4(52, 46, 52, 46);
-            var image = Picture("Button", parent, "bouton", x, y, width, height, Image.Type.Sliced, pill, true);
+            var image = Picture("Button", parent, "button", x, y, width, height, Image.Type.Sliced, true);
             var holder = Holder(image);
             var button = holder.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.SpriteSwap;
             button.spriteState = new SpriteState
             {
-                highlightedSprite = Art("bouton_survol", pill),
-                pressedSprite = Art("bouton_presse", pill),
-                selectedSprite = Art("bouton", pill)
+                highlightedSprite = Art("button_hover"),
+                pressedSprite = Art("button_pressed"),
+                selectedSprite = Art("button")
             };
             label = Label("Text", holder, display, 18, Ink, TextAnchor.MiddleCenter, 0, 0, width, height);
             return button;
@@ -377,26 +377,26 @@ namespace Platuva.UI
             block.color = Color.clear;
             block.raycastTarget = true;
 
-            Picture("Cornice", frieze, "frise_corniche", end - 12f, top, width - 2f * end + 24f, cornice, Image.Type.Tiled);
-            Picture("Architrave", frieze, "frise_architrave", end - 12f, top + cornice + band, width - 2f * end + 24f, architrave, Image.Type.Tiled);
-            Picture("AcroterionL", frieze, "frise_acrotere", end - 36f, top - 34, 62, 62);
-            Picture("AcroterionR", frieze, "frise_acrotere", width - end - 26f, top - 34, 62, 62);
+            Picture("Cornice", frieze, "frieze_cornice", end - 12f, top, width - 2f * end + 24f, cornice, Image.Type.Tiled);
+            Picture("Architrave", frieze, "frieze_architrave", end - 12f, top + cornice + band, width - 2f * end + 24f, architrave, Image.Type.Tiled);
+            Picture("AcroterionL", frieze, "frieze_acroterion", end - 36f, top - 34, 62, 62);
+            Picture("AcroterionR", frieze, "frieze_acroterion", width - end - 26f, top - 34, 62, 62);
 
             // Big Ionic volutes close the frieze, curling outwards
             float y = top + cornice;
             float x = 0f;
-            Picture("EndL", frieze, "frise_bout", end, y - 6f, end, volute).rectTransform.localScale = new Vector3(-1f, 1f, 1f);
+            Picture("EndL", frieze, "frieze_end", end, y - 6f, end, volute).rectTransform.localScale = new Vector3(-1f, 1f, 1f);
             x += end;
             for (int i = 0; i <= players; i++)
             {
-                Picture("Triglyph", frieze, "frise_triglyphe", x, y, triglyph, band);
-                Picture("Guttae", frieze, "frise_gouttes", x, y + band, triglyph, 9);
+                Picture("Triglyph", frieze, "frieze_triglyph", x, y, triglyph, band);
+                Picture("Guttae", frieze, "frieze_guttae", x, y + band, triglyph, 9);
                 x += triglyph;
                 if (i == players) break;
                 metopes.Add(BuildMetope(frieze, x, y, metope, band));
                 x += metope;
             }
-            Picture("EndR", frieze, "frise_bout", x, y - 6f, end, volute);
+            Picture("EndR", frieze, "frieze_end", x, y - 6f, end, volute);
         }
 
         Metope BuildMetope(Transform parent, float x, float y, float width, float height)
@@ -404,9 +404,9 @@ namespace Platuva.UI
             var m = new Metope { Root = Node("Metope", parent, x, y, width, height) };
             m.Root.pivot = new Vector2(0.5f, 0.5f);       // the active metope swells from its center
             m.Root.anchoredPosition = new Vector2(x + width * 0.5f, -(y + height * 0.5f));
-            Picture("Panel", m.Root, "frise_metope", 0, 0, width, height);
-            m.Glow = Picture("Glow", m.Root, "frise_metope_lueur", 0, 0, width, height);
-            m.Wreath = Picture("Wreath", m.Root, "couronne_laurier", 40 - 50, 45 - 50, 100, 100);
+            Picture("Panel", m.Root, "frieze_metope", 0, 0, width, height);
+            m.Glow = Picture("Glow", m.Root, "frieze_metope_glow", 0, 0, width, height);
+            m.Wreath = Picture("Wreath", m.Root, "laurel_wreath", 40 - 50, 45 - 50, 100, 100);
             m.Field = Shield(m.Root, 40, 45, 58);
             m.Name = Label("Name", m.Root, display, 17, Ink, TextAnchor.MiddleLeft, 86, 10, width - 92, 26);
             m.Name.resizeTextForBestFit = true;
@@ -420,7 +420,7 @@ namespace Platuva.UI
                 Picture("Icon", m.Root, StockIcons[k], gx, 45, 20, 20);
                 m.Counts[k] = Label("Count", m.Root, bodyBold, 17, Ink, TextAnchor.MiddleLeft, gx + 21, 42, 22, 26);
             }
-            m.Dim = Picture("Out", m.Root, "frise_metope", 0, 0, width, height);
+            m.Dim = Picture("Out", m.Root, "frieze_metope", 0, 0, width, height);
             m.Dim.color = new Color(1f, 1f, 1f, 0.72f);
             m.Out = Label("OutText", m.Root, display, 15, Cinnabar, TextAnchor.MiddleCenter, 78, 62, width - 86, 22);
             m.Out.text = "éliminé";
@@ -461,16 +461,16 @@ namespace Platuva.UI
         void BuildClepsydra()
         {
             clepsydra = Anchored("Clepsydra", root, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(150f, 196f));
-            Picture("Tondo", clepsydra, "clepsydre_tondo", 0, 0, 150, 150, Image.Type.Simple, default, true);
-            alarm = Picture("Alarm", clepsydra, "clepsydre_alerte", -6, -6, 162, 162);
-            Picture("Hollow", clepsydra, "clepsydre_creux", 35, 22, 80, 96);
-            water = Picture("Water", clepsydra, "clepsydre_eau", 35, 22, 80, 96);
+            Picture("Tondo", clepsydra, "clepsydra_tondo", 0, 0, 150, 150, Image.Type.Simple, true);
+            alarm = Picture("Alarm", clepsydra, "clepsydra_alarm", -6, -6, 162, 162);
+            Picture("Hollow", clepsydra, "clepsydra_hollow", 35, 22, 80, 96);
+            water = Picture("Water", clepsydra, "clepsydra_water", 35, 22, 80, 96);
             water.type = Image.Type.Filled;
             water.fillMethod = Image.FillMethod.Vertical;
             water.fillOrigin = (int)Image.OriginVertical.Bottom;
-            Picture("Vessel", clepsydra, "clepsydre_vase", 35, 22, 80, 96);
-            drop = Picture("Drop", clepsydra, "clepsydre_goutte", 71, 114, 8, 12);
-            var plaque = Picture("Plaque", clepsydra, "plaque_sans_anses", 19, 140, 112, 44, Image.Type.Sliced, new Vector4(24, 24, 24, 24), true);
+            Picture("Vessel", clepsydra, "clepsydra_vessel", 35, 22, 80, 96);
+            drop = Picture("Drop", clepsydra, "clepsydra_drop", 71, 114, 8, 12);
+            var plaque = Picture("Plaque", clepsydra, "plaque_no_handles", 19, 140, 112, 44, Image.Type.Sliced, true);
             clockText = Label("Time", Holder(plaque), display, 26, Ink, TextAnchor.MiddleCenter, 0, 0, 112, 44);
         }
 
@@ -515,12 +515,12 @@ namespace Platuva.UI
             {
                 float center = 128f + i * 152f;
                 var bay = new Bay { Root = Node("Bay", stoa, center - 58f, h - stylobate - 15f - 131f, 116f, 131f) };
-                bay.Panel = Picture("Panel", bay.Root, "stoa_baie", 0, 0, 116, 131, Image.Type.Simple, default, true);
-                bay.Hover = Picture("Hover", bay.Root, "stoa_baie_survol", 0, 0, 116, 131);
+                bay.Panel = Picture("Panel", bay.Root, "stoa_bay", 0, 0, 116, 131, Image.Type.Simple, true);
+                bay.Hover = Picture("Hover", bay.Root, "stoa_bay_hover", 0, 0, 116, 131);
                 bay.Icon = Picture("Icon", bay.Root, ActionIcons[Mathf.Min(i, ActionIcons.Length - 1)], 22, 18, 72, 72);
-                bay.Chosen = Picture("Chosen", bay.Root, "stoa_baie_choisie", 0, 0, 116, 131);
+                bay.Chosen = Picture("Chosen", bay.Root, "stoa_bay_chosen", 0, 0, 116, 131);
                 bay.Label = Label("Label", bay.Root, display, 15, Ink, TextAnchor.MiddleCenter, 6, 100, 104, 26);
-                var key = Picture("Key", bay.Root, "stoa_touche", 47, -5, 22, 22);   // keystone of the arch
+                var key = Picture("Key", bay.Root, "stoa_keystone", 47, -5, 22, 22);   // keystone of the arch
                 Label("Number", key.transform, display, 13, Night, TextAnchor.MiddleCenter, 0, 0, 22, 22).text = (i + 1).ToString();
 
                 int action = i;
@@ -534,12 +534,12 @@ namespace Platuva.UI
                 bays.Add(bay);
             }
             for (int i = 0; i <= actions; i++)
-                Picture("Column", stoa, "stoa_colonne", 52f + i * 152f - 28f, h - stylobate - column, 56, column);
-            Picture("Entablature", stoa, "stoa_entablement", 0, 0, width, entablature, Image.Type.Tiled);
+                Picture("Column", stoa, "stoa_column", 52f + i * 152f - 28f, h - stylobate - column, 56, column);
+            Picture("Entablature", stoa, "stoa_entablature", 0, 0, width, entablature, Image.Type.Tiled);
             Picture("Stylobate", stoa, "stoa_stylobate", -20, h - stylobate, width + 40, stylobate, Image.Type.Tiled);
 
             hintPlaque = Anchored("Hint", root, new Vector2(0.5f, 0f), new Vector2(0f, h + 4f), new Vector2(720f, 84f));
-            Paint(hintPlaque, "plaque", Image.Type.Sliced, new Vector4(60, 24, 60, 24));
+            Paint(hintPlaque, "plaque", Image.Type.Sliced);
             hintText = Label("Text", hintPlaque, body, 16, Ink, TextAnchor.MiddleCenter, 62, 10, 596, 64);
         }
 
@@ -584,11 +584,11 @@ namespace Platuva.UI
         {
             // The owl of Athena perches on top of the stele, the text starts below her laurel
             stele = Anchored("Stele", root, Vector2.zero, new Vector2(14f, 8f), new Vector2(260f, 428f));
-            Paint(stele, "stele", Image.Type.Sliced, new Vector4(50, 90, 50, 330)).raycastTarget = true;
+            Paint(stele, "stele", Image.Type.Sliced).raycastTarget = true;
             const float t = SteleTop;
 
             Label("TilesTitle", stele, display, 14, RedOchre, TextAnchor.MiddleCenter, 20, t, 220, 20).text = "Tuiles restantes";
-            Picture("TileIcon", stele, "ico_tuile", 70, t + 22, 38, 38);
+            Picture("TileIcon", stele, "icon_tile", 70, t + 22, 38, 38);
             tilesText = Label("Tiles", stele, display, 40, Ink, TextAnchor.MiddleLeft, 114, t + 16, 100, 48);
             var line = Node("Line", stele, 40, t + 72, 180, 2).gameObject.AddComponent<Image>();
             line.color = new Color(Cinnabar.r, Cinnabar.g, Cinnabar.b, 0.8f);
@@ -651,10 +651,10 @@ namespace Platuva.UI
         {
             // Red figure cup, the tile rests in its black tondo
             kylix = Anchored("Kylix", root, new Vector2(1f, 0f), new Vector2(-14f, 10f), new Vector2(320f, 290f));
-            var cup = Picture("Cup", kylix, "kylix", 10, 0, 300, 210, Image.Type.Simple, default, true);
+            var cup = Picture("Cup", kylix, "kylix", 10, 0, 300, 210, Image.Type.Simple, true);
             tileImage = Node("Tile", Holder(cup), 150 - 56, 105 - 56, 112, 112).gameObject.AddComponent<RawImage>();
             tileImage.raycastTarget = false;
-            var plaque = Picture("Plaque", kylix, "plaque_sans_anses", 30, 204, 260, 82, Image.Type.Sliced, new Vector4(24, 24, 24, 24), true);
+            var plaque = Picture("Plaque", kylix, "plaque_no_handles", 30, 204, 260, 82, Image.Type.Sliced, true);
             tileText = Label("Text", Holder(plaque), body, 16, Ink, TextAnchor.MiddleCenter, 14, 6, 232, 70);
         }
 
@@ -694,7 +694,7 @@ namespace Platuva.UI
         void BuildHeatKey()
         {
             heatKey = Anchored("HeightMap", root, new Vector2(0f, 1f), new Vector2(14f, -12f), new Vector2(250f, 44f));
-            Paint(heatKey, "plaque_sans_anses", Image.Type.Sliced, new Vector4(24, 24, 24, 24)).raycastTarget = true;
+            Paint(heatKey, "plaque_no_handles", Image.Type.Sliced).raycastTarget = true;
             heatText = Label("Text", heatKey, body, 16, Ink, TextAnchor.MiddleCenter, 12, 4, 226, 36);
         }
 
@@ -728,8 +728,8 @@ namespace Platuva.UI
         {
             // Curved ribbon with forked ends, dyed in the color of the player whose turn it is; the gold trim stays gold
             var rect = Anchored("Banner", root, new Vector2(0.5f, 0.5f), new Vector2(0f, 90f), new Vector2(540f, 110f));
-            bannerRibbon = Paint(rect, "bandeau_tour");
-            Picture("Trim", rect, "bandeau_tour_or", 0, 0, 540, 110);
+            bannerRibbon = Paint(rect, "banner_turn");
+            Picture("Trim", rect, "banner_turn_gold", 0, 0, 540, 110);
             banner = rect.gameObject.AddComponent<CanvasGroup>();
             banner.blocksRaycasts = false;
             banner.alpha = 0f;
@@ -772,12 +772,12 @@ namespace Platuva.UI
             // Victory: gold frame, rays and Nike flying out of it. Defeat: cracked verdigris frame, the Styx
             // and a fallen Corinthian helmet sliding out of the frame
             var panel = Anchored("Panel", ending, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(800f, 500f));
-            endArt = Paint(panel, "victoire");
+            endArt = Paint(panel, "victory");
             endNike = Picture("Nike", panel, "nike", -78f, -118f, 450f, 457f);
-            endHelmet = Picture("Helmet", panel, "casque", -72f, 168f, 410f, 356f);
+            endHelmet = Picture("Helmet", panel, "helmet", -72f, 168f, 410f, 356f);
             endTitle = Label("Title", panel, bodyBold, 58, LightOchre, TextAnchor.MiddleCenter, 400, 52, 340, 70, true);
             endSubtitle = Label("Subtitle", panel, display, 24, Stucco, TextAnchor.MiddleCenter, 380, 118, 380, 36, true);
-            var tablet = Picture("Tablet", panel, "plaque_sans_anses", 390, 158, 360, 220, Image.Type.Sliced, new Vector4(24, 24, 24, 24));
+            var tablet = Picture("Tablet", panel, "plaque_no_handles", 390, 158, 360, 220, Image.Type.Sliced);
             rankingList = Node("Ranking", Holder(tablet), 0, 0, 360, 220);
             endButton = PaintedButton(panel, 460, 388, 220, 48, out endButtonText);
             endButton.onClick.AddListener(OnEndButton);
@@ -791,7 +791,7 @@ namespace Platuva.UI
             int mood = defeat ? 1 : 0;
             if (mood == endMood) return;
             endMood = mood;
-            endArt.sprite = Art(defeat ? "defaite" : "victoire");
+            endArt.sprite = Art(defeat ? "defeat" : "victory");
             endNike.enabled = !defeat;
             endHelmet.enabled = defeat;
             endTitle.color = defeat ? DefeatTitle : LightOchre;
@@ -903,13 +903,14 @@ namespace Platuva.UI
             UpdateHeatKey();
             UpdateBanner(dt);
             UpdateEnding();
+
+            shown.alpha = 1f;
+            shown.blocksRaycasts = true;
         }
 
         void OnDestroy()
         {
             Hud.CanvasHud = false;
-            foreach (var sprite in sprites.Values)
-                if (sprite) Destroy(sprite);
         }
     }
 }

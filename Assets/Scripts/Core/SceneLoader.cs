@@ -1,52 +1,107 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.ResourceManagement.ResourceProviders;
 using UnityEngine.SceneManagement;
 
 namespace Platuva.Core
 {
+    // Loads the game scenes (MainMenu, Lobby, Game). They are Addressables: the scenes and everything they use
+    // live in bundles in StreamingAssets, only the Bootstrap scene is in the player. The address of a scene is its name.
     public static class SceneLoader
     {
         public static bool IsLoading { get; private set; }
         public static event Action<string> Loaded;
 
-        // Scène préparée en arrière-plan (Preload) qui attend Load pour s'afficher
-        static AsyncOperation prepared;
+        // Scene prepared in the background (Preload), waiting for Load to be shown
         static string preparedName;
+        static AsyncOperationHandle<SceneInstance> prepared;
+        static bool preparedLoaded, activateAsked;
+
+        // The handles are never released on purpose: the title menu canvas lives on from MainMenu into the other scenes,
+        // it needs the assets of the MainMenu bundle to stay loaded
+        static readonly List<AsyncOperationHandle<SceneInstance>> handles = new List<AsyncOperationHandle<SceneInstance>>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void Reset()
+        {
+            IsLoading = false;
+            preparedName = null;
+            preparedLoaded = activateAsked = false;
+            handles.Clear();
+        }
+
+        // True when a scene of this name can be loaded (Addressables must be initialized)
+        public static bool Exists(string sceneName)
+        {
+            foreach (var locator in Addressables.ResourceLocators)
+                if (locator.Locate(sceneName, typeof(SceneInstance), out _)) return true;
+            return false;
+        }
 
         public static void Load(string sceneName)
         {
-            // Déjà préparée : on l'affiche tout de suite, sans nouveau chargement
-            if (prepared != null && preparedName == sceneName)
+            // Already prepared: show it as soon as it is ready, no new load
+            if (preparedName == sceneName)
             {
-                prepared.allowSceneActivation = true;
-                prepared = null;
+                activateAsked = true;
+                if (preparedLoaded) Activate();
                 return;
             }
             if (IsLoading) return;
 
             IsLoading = true;
-            SceneManager.LoadSceneAsync(sceneName).completed += _ =>
+            var handle = Addressables.LoadSceneAsync(sceneName, LoadSceneMode.Single, true);
+            handles.Add(handle);
+            handle.Completed += done =>
             {
                 IsLoading = false;
+                if (done.Status != AsyncOperationStatus.Succeeded)
+                {
+                    Debug.LogError($"SceneLoader: could not load {sceneName}, build the Addressables content");
+                    return;
+                }
                 Loaded?.Invoke(sceneName);
             };
         }
 
-        // Charge la scène en arrière-plan sans l'afficher (par exemple pendant une animation),
-        // le prochain Load(sceneName) l'affiche sans attendre
+        // Loads the scene in the background without showing it (for example during an animation),
+        // the next Load(sceneName) shows it without waiting
         public static void Preload(string sceneName)
         {
             if (IsLoading) return;
 
             IsLoading = true;
             preparedName = sceneName;
-            prepared = SceneManager.LoadSceneAsync(sceneName);
-            prepared.allowSceneActivation = false;
-            prepared.completed += _ =>
+            preparedLoaded = activateAsked = false;
+            prepared = Addressables.LoadSceneAsync(sceneName, LoadSceneMode.Single, false);
+            prepared.Completed += done =>
+            {
+                if (done.Status != AsyncOperationStatus.Succeeded)
+                {
+                    Debug.LogError($"SceneLoader: could not load {sceneName}, build the Addressables content");
+                    preparedName = null;
+                    IsLoading = false;
+                    return;
+                }
+                preparedLoaded = true;
+                if (activateAsked) Activate();
+            };
+        }
+
+        static void Activate()
+        {
+            string name = preparedName;
+            var handle = prepared;
+            preparedName = null;
+            preparedLoaded = activateAsked = false;
+            handles.Add(handle);
+            handle.Result.ActivateAsync().completed += _ =>
             {
                 IsLoading = false;
-                preparedName = null;
-                Loaded?.Invoke(sceneName);
+                Loaded?.Invoke(name);
             };
         }
     }

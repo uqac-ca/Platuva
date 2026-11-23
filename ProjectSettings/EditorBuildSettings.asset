@@ -8,15 +8,6 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Bootstrap.unity
     guid: dd9ee70c56b0add4dac01dc22bcad389
-  - enabled: 1
-    path: Assets/Scenes/MainMenu.unity
-    guid: 8506e32a2bdceec4cba101983464cd4a
-  - enabled: 1
-    path: Assets/Scenes/Lobby.unity
-    guid: 8651e911d4dcf8645b1086d6b5e01c73
-  - enabled: 1
-    path: Assets/Scenes/Game.unity
-    guid: 5eb560430b904784ca8672e30b752746
   - enabled: 0
     path: Assets/Scenes/MapTest.unity
     guid: 8bcdf822381549f418af34fab30cdaac

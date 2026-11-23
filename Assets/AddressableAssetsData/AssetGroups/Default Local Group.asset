@@ -16,7 +16,32 @@ MonoBehaviour:
   m_Data:
     m_SerializedData: []
   m_GUID: 2b39baa5b50b1294f96869485963dc5b
-  m_SerializeEntries: []
+  m_SerializeEntries:
+  - m_GUID: 19d21f9de99f9824087cf6414d5941b6
+    m_Address: UIHud
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 1341618b3ead97e459ca470dfb1186a9
+    m_Address: UI/Font/MarcellusSC-Regular
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 35cd3289629e884409be948b629a91a9
+    m_Address: UI/Font/EBGaramond-Regular
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 3f49d8e239e6e7a4a885aefcade33c7a
+    m_Address: UI/Font/EBGaramond-SemiBold
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: fd79190ef72507b438b476b3a3c18ace
+    m_Address: UIMenu
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   m_ReadOnly: 0
   m_Settings: {fileID: 11400000, guid: f3e8dc09c1ef3034caef0ebcb7268b18, type: 2}
   m_SchemaSet:
