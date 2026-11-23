@@ -1,6 +1,7 @@
 using Platuva.CameraControl;
 using Platuva.Core;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
 using UnityEngine.InputSystem;
@@ -8,33 +9,33 @@ using UnityEngine.InputSystem;
 
 namespace Platuva.Menu
 {
-    // Actions des plaques du menu titre. Elles appellent les mêmes fonctions que l'ancien menu (MainMenuUI) :
-    // Jouer -> SceneFlow.GoLobby, Quitter -> SceneFlow.Quit, Options -> KeyBindings.FollowLayout,
-    // bouton dev -> SceneFlow.StartLocalTest (visible seulement dans l'éditeur et les builds de développement).
+    // Actions of the title menu plaques. They call the same functions as the old menu (MainMenuUI):
+    // Play -> SceneFlow.GoLobby, Quit -> SceneFlow.Quit, Options -> KeyBindings.FollowLayout,
+    // dev button -> SceneFlow.StartLocalTest (only shown in the editor and in development builds).
     public class MenuActions : MonoBehaviour
     {
-        [Header("Panneaux (remplis par l'outil Platuva)")]
-        public GameObject panneauRegles;
-        public GameObject panneauOptions;
-        public GameObject panneauCredits;
-        public Text texteTouches;
-        public GameObject boutonDev;
+        [Header("Panels (filled by the Platuva menu tool)")]
+        [FormerlySerializedAs("panneauRegles")] public GameObject rulesPanel;
+        [FormerlySerializedAs("panneauOptions")] public GameObject optionsPanel;
+        [FormerlySerializedAs("panneauCredits")] public GameObject creditsPanel;
+        [FormerlySerializedAs("texteTouches")] public Text keysText;
+        [FormerlySerializedAs("boutonDev")] public GameObject devButton;
 
-        public bool PanneauOuvert { get; private set; }
+        public bool PanelOpen { get; private set; }
 
         void Start()
         {
-            if (boutonDev) boutonDev.SetActive(Application.isEditor || Debug.isDebugBuild);
-            FermerPanneaux();
-            MajTouches();
+            if (devButton) devButton.SetActive(Application.isEditor || Debug.isDebugBuild);
+            ClosePanels();
+            RefreshKeys();
         }
 
         void Update()
         {
-            if (PanneauOuvert && EchapPresse()) FermerPanneaux();
+            if (PanelOpen && EscapePressed()) ClosePanels();
         }
 
-        static bool EchapPresse()
+        static bool EscapePressed()
         {
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
             return Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
@@ -43,48 +44,49 @@ namespace Platuva.Menu
 #endif
         }
 
-        // Jouer : animation de sortie (plaques qui descendent, titre qui glisse à droite), puis le Lobby
-        public void Jouer()
+        // Play: exit animation (plaques fall, title slides right), then the Lobby
+        public void Play()
         {
             var intro = GetComponent<MenuIntro>();
-            // Le Lobby se charge en arrière-plan pendant l'animation, puis s'affiche d'un coup à la fin
+            // The Lobby loads in the background during the animation, then shows up at once at the end
             SceneLoader.Preload(SceneFlow.Lobby);
-            if (intro != null) intro.Leave(SceneFlow.GoLobby, 2);   // 2 = plaque Jouer, au centre
+            if (intro != null) intro.Leave(SceneFlow.GoLobby, 2);   // 2 = the Play plaque, in the middle
             else SceneFlow.GoLobby();
         }
-        public void Quitter() { SceneFlow.Quit(); }
-        public void TestLocal() { SceneFlow.StartLocalTest(); }
+        public void Quit() { SceneFlow.Quit(); }
+        public void LocalTest() { SceneFlow.StartLocalTest(); }
 
-        public void OuvrirRegles() { Ouvrir(panneauRegles); }
-        public void OuvrirOptions() { MajTouches(); Ouvrir(panneauOptions); }
-        public void OuvrirCredits() { Ouvrir(panneauCredits); }
+        public void OpenRules() { Open(rulesPanel); }
+        public void OpenOptions() { RefreshKeys(); Open(optionsPanel); }
+        public void OpenCredits() { Open(creditsPanel); }
 
-        public void FermerPanneaux()
+        public void ClosePanels()
         {
-            if (panneauRegles) panneauRegles.SetActive(false);
-            if (panneauOptions) panneauOptions.SetActive(false);
-            if (panneauCredits) panneauCredits.SetActive(false);
-            PanneauOuvert = false;
+            if (rulesPanel) rulesPanel.SetActive(false);
+            if (optionsPanel) optionsPanel.SetActive(false);
+            if (creditsPanel) creditsPanel.SetActive(false);
+            PanelOpen = false;
         }
 
-        void Ouvrir(GameObject panneau)
+        void Open(GameObject panel)
         {
-            FermerPanneaux();
-            if (!panneau) return;
-            panneau.SetActive(true);
-            PanneauOuvert = true;
+            ClosePanels();
+            if (!panel) return;
+            panel.SetActive(true);
+            PanelOpen = true;
         }
 
-        public void BasculerTouches()
+        public void ToggleKeys()
         {
             KeyBindings.FollowLayout = !KeyBindings.FollowLayout;
-            MajTouches();
+            RefreshKeys();
         }
 
-        void MajTouches()
+        // Shown to the player, so the texts stay in French
+        void RefreshKeys()
         {
-            if (!texteTouches) return;
-            texteTouches.text = KeyBindings.FollowLayout
+            if (!keysText) return;
+            keysText.text = KeyBindings.FollowLayout
                 ? $"Selon le clavier : {KeyBindings.MoveLabel}, {KeyBindings.TurnLabel}"
                 : "Lettres fixes : WASD, Q / E";
         }

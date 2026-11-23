@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
 using UnityEngine.InputSystem;
@@ -9,76 +10,80 @@ using UnityEngine.InputSystem;
 
 namespace Platuva.Menu
 {
-    // Écran titre : intro (environ 10 s, passable avec un clic ou une touche), sortie vers le Lobby et retour.
-    // 0-2 s noir · 2-3.5 s la mer apparaît · 2.5-8 s lever du soleil · 8.2 s titre · 9 s plaques.
-    // Jouer : les plaques descendent et s'effacent, le titre glisse vers la droite, puis le Lobby se charge.
-    // Le menu reste chargé d'une scène à l'autre (DontDestroyOnLoad) et s'adapte à la scène active :
-    //   MainMenu -> titre au centre + plaques · Lobby -> titre à droite, plaques cachées, ancien logo masqué
-    //   Game     -> tout s'efface pour laisser voir le plateau.
+    // Title screen: intro (about 10 s, skippable with a click or a key), exit to the Lobby and back.
+    // 0-2 s black, 2-3.5 s the sea appears, 2.5-8 s sunrise, 8.2 s title, 9 s plaques.
+    // Play: the plaques fall and fade out, the title slides right, then the Lobby loads.
+    // The menu stays loaded from one scene to the next (DontDestroyOnLoad) and adapts to the active scene:
+    //   MainMenu -> title in the middle + plaques, Lobby -> title on the right, plaques hidden, old logo hidden
+    //   Game     -> everything fades out to show the board.
     public class MenuIntro : MonoBehaviour
     {
-        [Header("Références (remplies par l'outil Platuva)")]
+        [Header("References (filled by the Platuva menu tool)")]
         public Image sea;
         public RectTransform scene;
         public CanvasGroup veil;
         public CanvasGroup title;
         public CanvasGroup buttons;
-        [Tooltip("Les 5 plaques, de gauche à droite (pour la sortie en cascade)")]
+        [Tooltip("The 5 plaques, left to right (for the cascade exit)")]
         public RectTransform[] plaques;
         public MenuActions actions;
 
-        [Header("Réglages")]
-        [Tooltip("Durée totale de l'intro en secondes")]
+        [Header("Settings")]
+        [Tooltip("Total duration of the intro in seconds")]
         public float introDuration = 10.5f;
-        [Tooltip("Si coché, l'intro complète ne se joue qu'au premier passage ; en revenant au menu, tout est déjà en place")]
-        public bool introSeulementUneFois = true;
-        [Tooltip("Coché dans la scène Lobby : pas d'intro, pas de plaques, titre décalé à droite")]
-        public bool modeLobby;
-        [Tooltip("Décalage du titre vers la droite quand on part vers le Lobby (unités du canvas 1920x1080)")]
-        public float decalageTitre = 260f;
-        [Tooltip("Durée de l'animation de sortie (et de retour) en secondes")]
-        public float dureeSortie = 0.7f;
-        [Tooltip("Durée de la chute d'une plaque en secondes")]
-        public float dureeChute = 0.45f;
-        [Tooltip("Délai entre deux plaques : la plaque cliquée part d'abord, puis ses voisines, puis les plus éloignées")]
+        [Tooltip("If checked, the full intro only plays the first time; when coming back to the menu everything is already in place")]
+        [FormerlySerializedAs("introSeulementUneFois")] public bool introOnlyOnce = true;
+        [Tooltip("Checked in the Lobby scene: no intro, no plaques, title shifted right")]
+        [FormerlySerializedAs("modeLobby")] public bool lobbyMode;
+        [Tooltip("How far the title moves right when leaving for the Lobby (1920x1080 canvas units)")]
+        [FormerlySerializedAs("decalageTitre")] public float titleShift = 260f;
+        [Tooltip("Duration of the exit (and return) animation in seconds")]
+        [FormerlySerializedAs("dureeSortie")] public float exitDuration = 0.7f;
+        [Tooltip("Duration of the fall of one plaque in seconds")]
+        [FormerlySerializedAs("dureeChute")] public float fallDuration = 0.45f;
+        [Tooltip("Delay between two plaques: the clicked one goes first, then its neighbours, then the farthest")]
         public float cascade = 0.09f;
-        [Tooltip("Distance de chute des plaques (unités du canvas)")]
-        public float distanceChute = 160f;
+        [Tooltip("How far the plaques fall (canvas units)")]
+        [FormerlySerializedAs("distanceChute")] public float fallDistance = 160f;
 
         static readonly int SunYId = Shader.PropertyToID("_SunY");
         static readonly int StatId = Shader.PropertyToID("_Stat");
         static readonly int ResId = Shader.PropertyToID("_Res");
         static readonly int SeaTimeId = Shader.PropertyToID("_SeaTime");
-        // Horloge de la mer : avance d'au plus 1/30 s par image, donc un chargement qui fige le jeu met les vagues en pause au lieu de les faire sauter
+        // Sea clock: advances by at most 1/30 s per frame, so a load that freezes the game pauses the waves instead of making them jump
         float seaTime;
 
         static bool introDejaVue;
+        // True once Start() has run and the first frame (black veil, sea shader) is actually set up.
+        // Bootstrap waits for this before hiding its loading spinner, instead of the raw scene load event,
+        // so there is no gap between the spinner and the menu's own fade in
+        public static bool Ready { get; private set; }
         Material seaMat;
         float startTime;
         bool skipped;
         Vector2 titleBase, buttonsBase;
 
-        float shift, shiftTarget;   // 0 = titre au centre, 1 = titre décalé à droite
-        float leave = -1f;          // -1 = pas de sortie en cours, puis de 0 à 1
-        int clicked = 2;            // plaque cliquée (celle qui part en premier)
+        float shift, shiftTarget;   // 0 = title in the middle, 1 = title shifted right
+        float leave = -1f;          // -1 = not leaving, then 0 to 1
+        int clicked = 2;            // clicked plaque (the one that goes first)
         Vector2[] plaqueBase;
         CanvasGroup[] plaqueGroups;
-        float returnStart = -1f;    // retour du Lobby : les plaques remontent
+        float returnStart = -1f;    // back from the Lobby: the plaques rise again
         Action onLeft;
 
-        public bool EnSortie => leave >= 0f;
+        public bool IsLeaving => leave >= 0f;
 
         enum Mode { Menu, Lobby, Game }
         static MenuIntro instance;
         Mode mode = Mode.Menu;
-        float gameFade, gameFadeTarget;   // 1 = menu entièrement caché (partie en cours)
+        float gameFade, gameFadeTarget;   // 1 = menu fully hidden (game running)
         float hideLogosUntil = -1f;
         CanvasGroup rootGroup;
         Canvas rootCanvas;
 
         void Awake()
         {
-            // Une seule copie du menu : en revenant sur MainMenu, la nouvelle copie de la scène s'efface
+            // Only one copy of the menu: when coming back to MainMenu, the new copy from the scene removes itself
             if (instance != null && instance != this)
             {
                 gameObject.SetActive(false);
@@ -122,19 +127,19 @@ namespace Platuva.Menu
                     shiftTarget = 0f;
                     if (previous != Mode.Menu || leave >= 0f)
                     {
-                        // Retour au menu : le titre revient au centre, les plaques remontent
+                        // Back to the menu: the title returns to the middle, the plaques rise
                         leave = -1f;
                         onLeft = null;
                         returnStart = Time.time;
                         skipped = true;
                         if (Time.time - startTime < introDuration) startTime = Time.time - introDuration;
                     }
-                    if (actions != null) actions.FermerPanneaux();
+                    if (actions != null) actions.ClosePanels();
                     break;
                 case Mode.Lobby:
                     gameFadeTarget = 0f;
                     shiftTarget = 1f;
-                    leave = 1f;   // plaques cachées
+                    leave = 1f;   // plaques hidden
                     onLeft = null;
                     skipped = true;
                     if (Time.time - startTime < introDuration) startTime = Time.time - introDuration;
@@ -148,7 +153,7 @@ namespace Platuva.Menu
             }
         }
 
-        // Les anciens écrans de l'équipe dessinent leur logo en OnGUI (champ "logo") : on le vide pour ne garder que le nôtre
+        // The old team screens draw their logo in OnGUI (field "logo"): we empty it so only ours stays
         void HideOldLogos()
         {
             foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
@@ -183,15 +188,15 @@ namespace Platuva.Menu
             }
 
             startTime = Time.time;
-            if (modeLobby)
+            if (lobbyMode)
             {
                 skipped = true;
                 startTime = Time.time - introDuration;
                 shift = shiftTarget = 1f;
             }
-            else if (introSeulementUneFois && introDejaVue)
+            else if (introOnlyOnce && introDejaVue)
             {
-                // Retour au menu : la mer est déjà levée, le titre revient au centre et les plaques remontent
+                // Back to the menu: the sea is already up, the title returns to the middle and the plaques rise
                 skipped = true;
                 startTime = Time.time - introDuration;
                 shift = 1f;
@@ -201,9 +206,10 @@ namespace Platuva.Menu
             introDejaVue = true;
             SetMode(SceneManager.GetActiveScene().name);
             Apply(Time.time - startTime);
+            Ready = true;
         }
 
-        // Peut être appelée par un bouton pour rejouer l'intro.
+        // Can be called by a button to replay the intro.
         public void Replay()
         {
             startTime = Time.time;
@@ -212,13 +218,13 @@ namespace Platuva.Menu
             shift = shiftTarget = 0f;
         }
 
-        // Lance l'animation de sortie, puis appelle "done" (par exemple charger le Lobby).
-        // "plaqueCliquee" (0 à 4, de gauche à droite) part en premier, les autres suivent en cascade vers le bas.
-        public void Leave(Action done, int plaqueCliquee = 2)
+        // Starts the exit animation, then calls "done" (for example load the Lobby).
+        // "clickedPlaque" (0 to 4, left to right) goes first, the others follow in a cascade downwards.
+        public void Leave(Action done, int clickedPlaque = 2)
         {
             if (leave >= 0f) return;
             leave = 0f;
-            clicked = plaqueCliquee;
+            clicked = clickedPlaque;
             onLeft = done;
             shiftTarget = 1f;
         }
@@ -228,7 +234,7 @@ namespace Platuva.Menu
             int n = plaques != null ? plaques.Length : 0;
             int far = 0;
             for (int i = 0; i < n; i++) far = Mathf.Max(far, Mathf.Abs(i - clicked));
-            return far * cascade + Mathf.Max(0.05f, dureeChute);
+            return far * cascade + Mathf.Max(0.05f, fallDuration);
         }
 
         void Update()
@@ -241,11 +247,11 @@ namespace Platuva.Menu
                 t = introDuration;
             }
 
-            // Pas plus d'1/30 s par image : un chargement de scène qui fige une image ne fait pas sauter l'animation
+            // At most 1/30 s per frame: a scene load that freezes one frame does not make the animation jump
             float dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
             seaTime += dt;
-            shift = Mathf.MoveTowards(shift, shiftTarget, dt / Mathf.Max(0.05f, dureeSortie));
-            gameFade = Mathf.MoveTowards(gameFade, gameFadeTarget, dt / Mathf.Max(0.05f, dureeSortie));
+            shift = Mathf.MoveTowards(shift, shiftTarget, dt / Mathf.Max(0.05f, exitDuration));
+            gameFade = Mathf.MoveTowards(gameFade, gameFadeTarget, dt / Mathf.Max(0.05f, exitDuration));
             if (rootGroup != null)
             {
                 rootGroup.alpha = 1f - Smooth01(gameFade);
@@ -257,8 +263,8 @@ namespace Platuva.Menu
             {
                 leave = Mathf.Min(1f, leave + dt / LeaveTotal());
             }
-            // Le Lobby ne se charge qu'une fois tout arrêté (plaques tombées ET titre arrivé à droite) :
-            // le petit gel du chargement tombe sur une image immobile au lieu de couper un mouvement
+            // The Lobby only loads once everything has stopped (plaques fallen AND title arrived on the right):
+            // the small freeze of the load lands on a still image instead of cutting a movement
             if (leave >= 1f && onLeft != null && Mathf.Abs(shift - shiftTarget) < 0.001f)
             {
                 var done = onLeft;
@@ -295,7 +301,7 @@ namespace Platuva.Menu
 
         void Apply(float t)
         {
-            // Soleil : de sous l'horizon (-0.09) à sa place (0.055)
+            // Sun: from below the horizon (-0.09) to its place (0.055)
             float sunY = -0.09f + 0.145f * Smooth(2.5f, 8f, t);
             if (seaMat != null)
             {
@@ -305,14 +311,14 @@ namespace Platuva.Menu
                 seaMat.SetVector(ResId, new Vector4(Screen.width, Screen.height, 0f, 0f));
             }
 
-            // Fondu au noir du début
+            // Fade from black at the start
             if (veil)
             {
                 veil.alpha = 1f - EaseOut(2f, 1.5f, t);
                 veil.blocksRaycasts = false;
             }
 
-            // Titre : apparition, puis glissement vers la droite pour le Lobby
+            // Title: appears, then slides right for the Lobby
             if (title)
             {
                 float k = EaseOut(8.2f, 1.6f, t);
@@ -320,14 +326,14 @@ namespace Platuva.Menu
                 title.interactable = false;
                 title.blocksRaycasts = false;
                 ((RectTransform)title.transform).anchoredPosition =
-                    titleBase + Vector2.right * decalageTitre * Smooth01(shift) + Vector2.down * 18f * (1f - k);
+                    titleBase + Vector2.right * titleShift * Smooth01(shift) + Vector2.down * 18f * (1f - k);
             }
 
-            // Plaques : apparition, verrou quand un panneau est ouvert, sortie vers le bas quand on part
+            // Plaques: appear, locked while a panel is open, exit downwards when leaving
             if (buttons)
             {
                 float k = returnStart >= 0f ? EaseOut(0.25f, 0.8f, Time.time - returnStart) : EaseOut(9f, 1.4f, t);
-                bool panel = actions != null && actions.PanneauOuvert;
+                bool panel = actions != null && actions.PanelOpen;
                 bool active = k > 0.5f && !panel && leave < 0f;
                 bool perPlaque = plaqueGroups != null && plaqueGroups.Length > 0;
                 float l = leave < 0f || perPlaque ? 0f : Smooth01(leave);
@@ -340,17 +346,17 @@ namespace Platuva.Menu
             }
         }
 
-        // Sortie en cascade : chaque plaque attend son tour (selon sa distance à la plaque cliquée), puis tombe en s'effaçant
+        // Cascade exit: each plaque waits for its turn (by its distance to the clicked plaque), then falls while fading
         void ApplyPlaques()
         {
             float elapsed = leave < 0f ? -1f : leave * LeaveTotal();
             for (int i = 0; i < plaques.Length; i++)
             {
                 if (!plaques[i]) continue;
-                float p = elapsed < 0f ? 0f : Mathf.Clamp01((elapsed - Mathf.Abs(i - clicked) * cascade) / Mathf.Max(0.05f, dureeChute));
-                float fall = p * p * p;                         // départ doux, puis accélère
+                float p = elapsed < 0f ? 0f : Mathf.Clamp01((elapsed - Mathf.Abs(i - clicked) * cascade) / Mathf.Max(0.05f, fallDuration));
+                float fall = p * p * p;                         // soft start, then speeds up
                 float fade = Smooth01((p - 0.15f) / 0.85f);
-                plaques[i].anchoredPosition = plaqueBase[i] + Vector2.down * distanceChute * fall + Vector2.up * 6f * Mathf.Sin(p * Mathf.PI) * (1f - p);
+                plaques[i].anchoredPosition = plaqueBase[i] + Vector2.down * fallDistance * fall + Vector2.up * 6f * Mathf.Sin(p * Mathf.PI) * (1f - p);
                 plaqueGroups[i].alpha = 1f - fade;
             }
         }

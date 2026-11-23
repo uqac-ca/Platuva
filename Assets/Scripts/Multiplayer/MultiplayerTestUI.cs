@@ -1,4 +1,5 @@
 using Platuva.Core;
+using Platuva.UI;
 using UnityEngine;
 
 namespace Platuva.Multiplayer
@@ -11,16 +12,19 @@ namespace Platuva.Multiplayer
         [SerializeField] float logoWidth = 760f;
 
         string joinCode = "";
-        // Apparition en fondu du panneau (et léger glissement depuis la gauche) quand la scène s'ouvre
+        // The panel fades in (and slides a little from the left) when the scene opens
         [SerializeField] float fadeIn = 0.45f;
         float shownAt;
 
         void OnEnable() { shownAt = Time.unscaledTime; }
 
-        public bool IsPointerOverPanel => Hud.IsPointerOver(this);
+        public bool IsPointerOverPanel => Hud.IsPointerOver(this) || LobbyHud.PointerOver;
 
         void OnGUI()
         {
+            // The canvas panel of UI.LobbyHud replaces this one
+            if (LobbyHud.Active) return;
+
             // The session lives in Bootstrap
             if (!session) session = LobbySession.Instance;
             if (!session) return;
