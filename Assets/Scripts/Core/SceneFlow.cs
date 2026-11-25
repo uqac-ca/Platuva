@@ -26,21 +26,32 @@ namespace Platuva.Core
         // Dev test: local 2 player game, no room, no routing
         public static bool LocalTest { get; private set; }
 
+        // Tutorial: a scripted solo game in the Game scene (see TutorialDirector)
+        // It also sets LocalTest, so it is a local game with no room and no routing, like the dev test
+        public static bool Tutorial { get; private set; }
+
         public static void GoMainMenu()
         {
-            LocalTest = false;
+            LocalTest = Tutorial = false;
             SceneLoader.Load(MainMenu);
         }
 
         public static void GoLobby()
         {
-            LocalTest = false;
+            LocalTest = Tutorial = false;
             SceneLoader.Load(Lobby);
         }
 
         public static void StartLocalTest()
         {
             LocalTest = true;
+            Tutorial = false;
+            SceneLoader.Load(Game);
+        }
+
+        public static void StartTutorial()
+        {
+            LocalTest = Tutorial = true;
             SceneLoader.Load(Game);
         }
 

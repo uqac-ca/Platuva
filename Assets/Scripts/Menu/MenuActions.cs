@@ -56,6 +56,16 @@ namespace Platuva.Menu
         public void Quit() { SceneFlow.Quit(); }
         public void LocalTest() { SceneFlow.StartLocalTest(); }
 
+        // TUTORIEL button of the rules panel: same exit animation as Play, then a solo tutorial game in the Game scene
+        public void Tutorial()
+        {
+            ClosePanels();
+            var intro = GetComponent<MenuIntro>();
+            SceneLoader.Preload(SceneFlow.Game);
+            if (intro != null) intro.Leave(SceneFlow.StartTutorial, 0);   // 0 = the Rules plaque
+            else SceneFlow.StartTutorial();
+        }
+
         public void OpenRules() { Open(rulesPanel); }
         public void OpenOptions() { RefreshKeys(); Open(optionsPanel); }
         public void OpenCredits() { Open(creditsPanel); }

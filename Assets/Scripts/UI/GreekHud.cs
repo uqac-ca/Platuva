@@ -77,6 +77,23 @@ namespace Platuva.UI
 
         // Kylix
         RectTransform kylix;
+
+        // A part of the fresco, for the tutorial frames, null when hidden. French names first, the art names work too:
+        // "batiments" (frieze, players and buildings left), "chrono" (clepsydra, turn timer), "actions" (stoa, build buttons),
+        // "pioche" (stele, turn and tiles left), "tuile" (kylix, tile to place)
+        public RectTransform Part(string name)
+        {
+            RectTransform part = name switch
+            {
+                "batiments" or "frieze" => frieze,
+                "chrono" or "clepsydra" => clepsydra,
+                "actions" or "stoa" => stoa,
+                "pioche" or "stele" => stele,
+                "tuile" or "kylix" => kylix,
+                _ => null
+            };
+            return part && part.gameObject.activeInHierarchy ? part : null;
+        }
         RawImage tileImage;
         Text tileText;
 
@@ -618,7 +635,7 @@ namespace Platuva.UI
             bool waitingOnline = !game || (!game.IsLocal && game.Current == GameLoop.Phase.NotStarted && string.IsNullOrEmpty(game.Problem));
             bool show = !waitingOnline && game.Current != GameLoop.Phase.Over;
             stele.gameObject.SetActive(show);
-            devButton.SetActive(show && SceneFlow.LocalTest);
+            devButton.SetActive(show && SceneFlow.LocalTest && !SceneFlow.Tutorial);
             if (!show) return;
 
             tilesText.text = game.TilesLeft.ToString();
@@ -867,7 +884,8 @@ namespace Platuva.UI
                 }
             }
 
-            if (game.IsLocal)
+            // The tutorial ends with its own panel, a new game there would restart a plain local game
+            if (game.IsLocal && !SceneFlow.Tutorial)
             {
                 endButton.gameObject.SetActive(true);
                 endButtonText.text = "Nouvelle partie";

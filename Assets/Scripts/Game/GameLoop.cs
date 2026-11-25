@@ -92,11 +92,29 @@ namespace Platuva.Game
                 localGame = true;
                 localPlayers = 2;
             }
+            // Tutorial from the rules panel: same local game, no turn timer, guided by the TutorialDirector
+            if (SceneFlow.Tutorial)
+            {
+                localTurnSeconds = 0;
+                // Sets SessionFactory and DeckFactory, read just below and in StartGame
+                Platuva.Tutorial.TutorialDirector.Attach(this);
+            }
             session = CreateSession();
         }
 
+        // Tutorial hooks: a scripted session and deck instead of the usual ones
+        public System.Func<ITurnSession> SessionFactory;
+        public System.Func<TileDeck> DeckFactory;
+        public Board Board => board;
+        public BiomeSet Biomes => biomes;
+        public BuildingPlacer Builder => builder;
+        public TileRules Rules => rules;
+        // Moves of the log already on the board
+        public int AppliedMoves => applied;
+
         ITurnSession CreateSession()
         {
+            if (SessionFactory != null) return SessionFactory();
             if (localGame) return new LocalSession(localPlayers, null, localTurnSeconds);
             if (!lobby) lobby = LobbySession.Instance;
             return new LobbyTurnSession(lobby);
@@ -126,7 +144,8 @@ namespace Platuva.Game
         // Local games only, online games restart from the lobby
         public void Restart()
         {
-            if (!localGame) return;
+            // Not the tutorial: its script would not start again, it has its own Recommencer button
+            if (!localGame || SceneFlow.Tutorial) return;
             StopGame();
             session = new LocalSession(localPlayers, null, localTurnSeconds);
         }
@@ -203,7 +222,7 @@ namespace Platuva.Game
 
             Problem = null;
             gameId = session.GameId;
-            deck = new TileDeck(biomes.terrains.Length, TileDeck.SeedFrom(session.Seed));
+            deck = DeckFactory != null ? DeckFactory() : new TileDeck(biomes.terrains.Length, TileDeck.SeedFrom(session.Seed));
             rules = new TileRules(board, biomes.volcano, settlements);
             Rebuild();
             return true;
@@ -330,6 +349,8 @@ namespace Platuva.Game
 
         void ApplyBuild(TurnMove move, bool emitEffects = true)
         {
+            // Setup tile: nothing to build, and nobody is out
+            if (move.IsSetup) return;
             if (!move.HasBuild) settlements.Eliminate(move.Player);
             else if (!settlements.Apply(move.Player, move.Build)) Debug.LogWarning($"Build '{move}' refused");
         }

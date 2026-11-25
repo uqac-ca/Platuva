@@ -30,7 +30,8 @@ namespace Platuva.Game
 
             // Taller for the ranking and the lobby button
             float height = game.Current == GameLoop.Phase.Over ? 260f : 180f;
-            if (SceneFlow.LocalTest) height += 40f;
+            bool devTest = SceneFlow.LocalTest && !SceneFlow.Tutorial;
+            if (devTest) height += 40f;
             var area = new Rect(10 * s, Screen.height - (height + 10) * s, 440 * s, height * s);
             Hud.Panel(this, area);
             GUILayout.BeginArea(area, GUI.skin.box);
@@ -52,7 +53,7 @@ namespace Platuva.Game
                 DrawTurn();
             }
 
-            if (SceneFlow.LocalTest)
+            if (devTest)
             {
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("Leave dev test", GUILayout.Height(28 * s))) SceneFlow.GoMainMenu();
@@ -132,7 +133,7 @@ namespace Platuva.Game
                 GUILayout.Label($"{rank + 1}. {Colored(player, session.PlayerName(player))}  {placed}{state}", rich);
             }
 
-            if (game.IsLocal)
+            if (game.IsLocal && !SceneFlow.Tutorial)
             {
                 if (GUILayout.Button("New game")) game.Restart();
             }

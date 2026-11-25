@@ -25,6 +25,17 @@ namespace Platuva.Game
 
         public bool IsValid(Hex origin, int rotation) => Check(origin, rotation, out _) != Placement.Invalid;
 
+        // Extra limit on the poses the local player may pick (tutorial): returns why a pose is refused, null when fine
+        // Only the tile placer reads it, moves of the log are checked with IsValid alone
+        public System.Func<Hex, int, string> Guide;
+
+        public bool IsAllowed(Hex origin, int rotation, out string reason)
+        {
+            if (!IsValid(origin, rotation, out reason)) return false;
+            reason = Guide?.Invoke(origin, ((rotation % 6) + 6) % 6);
+            return reason == null;
+        }
+
         public bool IsValid(Hex origin, int rotation, out string reason) => Check(origin, rotation, out reason) != Placement.Invalid;
 
         public Placement Check(Hex origin, int rotation, out string reason)
@@ -82,7 +93,8 @@ namespace Platuva.Game
 
             if (under.Rotation == ((rotation % 6) + 6) % 6)
             {
-                reason = "Le volcan doit être orienté autrement";
+                // Same orientation on a volcano = exactly on top of a single tile
+                reason = "La tuile doit être par-dessus deux autres tuiles";
                 return Placement.Invalid;
             }
 

@@ -8,26 +8,30 @@ namespace Platuva.Game
     // "p@q,r,rot|x"         tile placed but nothing could be built, the player is out
     // "p@pass"              turn of a player who is already out
     // "p@auto"              time ran out: every client plays the same automatic turn (AutoTurn)
+    // "p@q,r,rot|-"         setup tile placed before the game (no build, nobody is out): the starting volcanoes
     // The tile biomes are not sent, every client draws the same deck
     public readonly struct TurnMove
     {
         const string PassText = "pass";
         const string NoBuildText = "x";
         const string AutoText = "auto";
+        const string SetupText = "-";
 
         public readonly int Player;
         public readonly bool IsPass;
         public readonly bool IsAuto;
+        public readonly bool IsSetup;
         public readonly Hex Origin;
         public readonly int Rotation;
         public readonly bool HasBuild;
         public readonly BuildMove Build;
 
-        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build, bool isAuto = false)
+        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build, bool isAuto = false, bool isSetup = false)
         {
             Player = player;
             IsPass = isPass;
             IsAuto = isAuto;
+            IsSetup = isSetup;
             Origin = origin;
             Rotation = rotation;
             HasBuild = hasBuild;
@@ -38,6 +42,10 @@ namespace Platuva.Game
 
         // Time ran out, the tile and build are picked by AutoTurn on every client
         public static TurnMove Auto(int player) => new TurnMove(player, false, default, 0, false, default, true);
+
+        // A tile laid before the game starts, nothing is built
+        public static TurnMove Setup(int player, Hex origin, int rotation) =>
+            new TurnMove(player, false, origin, Normalize(rotation), false, default, false, true);
 
         public static TurnMove TileAndBuild(int player, Hex origin, int rotation, BuildMove build) =>
             new TurnMove(player, false, origin, Normalize(rotation), true, build);
@@ -52,7 +60,7 @@ namespace Platuva.Game
         {
             if (IsPass) return $"{Player}@{PassText}";
             if (IsAuto) return $"{Player}@{AutoText}";
-            return $"{Player}@{Origin.Q},{Origin.R},{Rotation}|{(HasBuild ? Build.ToString() : NoBuildText)}";
+            return $"{Player}@{Origin.Q},{Origin.R},{Rotation}|{(IsSetup ? SetupText : HasBuild ? Build.ToString() : NoBuildText)}";
         }
 
         public static bool TryParse(string text, out TurnMove move)
@@ -85,6 +93,11 @@ namespace Platuva.Game
                 return false;
 
             var origin = new Hex(q, r);
+            if (halves[1] == SetupText)
+            {
+                move = Setup(player, origin, rotation);
+                return true;
+            }
             if (halves[1] == NoBuildText)
             {
                 move = TileOnly(player, origin, rotation);

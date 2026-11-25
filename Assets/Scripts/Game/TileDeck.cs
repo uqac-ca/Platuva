@@ -46,6 +46,16 @@ namespace Platuva.Game
             for (int i = 0; i < size; i++) tiles[i] = new Face(slots[i * 2], slots[i * 2 + 1]);
         }
 
+        // Fixed tiles first (tutorial, starting volcanoes), then the usual shuffled ones up to size
+        // Terrain 0 is the volcano, so Face(0, 0) is a tile of three volcanoes
+        public TileDeck(IList<Face> first, int terrainCount, int seed, int size = DefaultSize)
+        {
+            var rest = new TileDeck(terrainCount, seed, Math.Max(0, size - first.Count));
+            tiles = new Face[first.Count + rest.Count];
+            for (int i = 0; i < first.Count; i++) tiles[i] = first[i];
+            for (int i = 0; i < rest.Count; i++) tiles[first.Count + i] = rest[i];
+        }
+
         public bool TryGet(int index, out Face face)
         {
             bool ok = index >= 0 && index < tiles.Length;

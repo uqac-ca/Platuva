@@ -136,7 +136,7 @@ namespace Platuva.Game
                 return;
             }
 
-            bool valid = rules.IsValid(origin, rotation, out var reason);
+            bool valid = rules.IsAllowed(origin, rotation, out var reason);
             Reason = valid ? null : reason;
             HasHover = true;
             HoverOrigin = origin;
