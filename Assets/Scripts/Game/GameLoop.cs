@@ -19,6 +19,7 @@ namespace Platuva.Game
         [Header("Board")]
         [SerializeField] Board board;
         [SerializeField] Tile tilePrefab;
+        [SerializeField] private Tile twoHexTilePrefab;
         [SerializeField] BiomeSet biomes;
 
         [Header("Turn parts")]
@@ -59,6 +60,13 @@ namespace Platuva.Game
         string gameId;
         
         float nextTurnAt;
+        
+        // 2-Hex tiles deck 
+        TwoHexesReserve reserve;
+        public TwoHexesReserve Reserve => reserve;
+        int selectedReserveIndex = -1;
+        bool overlayIsReserve;
+        int overlayIsReserveIndex = -1;
 
         public Phase Current { get; private set; } = Phase.NotStarted;
         public bool IsLocal => localGame;
@@ -68,12 +76,28 @@ namespace Platuva.Game
         public int TurnPlayer => session?.CurrentPlayer ?? -1;
         public string TileRefusal => tilePlacer.Reason;
         public TileTurnPlacer TilePlacer => tilePlacer;
+        public bool UsingReserveTile => Current == Phase.Tile && selectedReserveIndex >= 0;
+        public int SelectedReserveIndex => selectedReserveIndex;
+        public bool CanCurrentPlayerUseReserve => 
+            Current == Phase.Tile && session != null && session.IsMyTurn && reserve != null 
+            && reserve.CanPlayerUse(session.CurrentPlayer);
+        public bool HasPlayerUsedReserve(int player) => reserve != null && !reserve.CanPlayerUse(player);
 
         // The tile this machine has to place right now
         public bool TryGetMyTile(out Biome volcano, out Biome terrainA, out Biome terrainB)
         {
             volcano = terrainA = terrainB = null;
-            if (Current != Phase.Tile || deck == null || !deck.TryGet(drawn, out var face)) return false;
+            if (Current != Phase.Tile) return false;
+            
+            if (selectedReserveIndex >= 0)
+            {
+                if (reserve == null || !reserve.TryGet(selectedReserveIndex, out var resEntry)) return false;
+                terrainA = biomes[resEntry.TerrainA];
+                terrainB = biomes[resEntry.TerrainB];
+                return true;
+            }
+            
+            if(deck == null || !deck.TryGet(drawn, out var face)) return false;
             volcano = biomes.volcano;
             terrainA = biomes[face.TerrainA];
             terrainB = biomes[face.TerrainB];
@@ -179,14 +203,14 @@ namespace Platuva.Game
 
                 case Phase.Tile:
                     session.SetLive(tilePlacer.HasHover
-                        ? LiveTurn.Hover(applied, tilePlacer.HoverOrigin, tilePlacer.HoverRotation).ToString()
+                        ? LiveTurn.Hover(applied, tilePlacer.HoverOrigin, tilePlacer.HoverRotation, selectedReserveIndex).ToString()
                         : "");
                     break;
 
                 case Phase.Build:
                     session.SetLive((builder.HasHover
-                        ? LiveTurn.Placed(applied, overlayOrigin, overlayRotation, builder.HoverMove)
-                        : LiveTurn.Placed(applied, overlayOrigin, overlayRotation)).ToString());
+                        ? LiveTurn.Placed(applied, overlayOrigin, overlayRotation, builder.HoverMove, overlayIsReserve ? overlayIsReserveIndex : -1)
+                        : LiveTurn.Placed(applied, overlayOrigin, overlayRotation, overlayIsReserve ? overlayIsReserveIndex : - 1)).ToString());
                     break;
 
                 case Phase.Over:
@@ -201,7 +225,7 @@ namespace Platuva.Game
 
                 case Phase.Sending:
                     // The session gave the turn back without the move: it was refused, play the turn again
-                    if (session.IsMyTurn && Time.time - sentAt > 1f) Rebuild();
+                    if (session.IsMyTurn && Time.time - sentAt > 5f) Rebuild();
                     break;
             }
         }
@@ -224,6 +248,7 @@ namespace Platuva.Game
             gameId = session.GameId;
             deck = DeckFactory != null ? DeckFactory() : new TileDeck(biomes.terrains.Length, TileDeck.SeedFrom(session.Seed));
             rules = new TileRules(board, biomes.volcano, settlements);
+            reserve = new TwoHexesReserve(biomes.terrains.Length, players, TileDeck.SeedFrom(session.Seed));
             Rebuild();
             return true;
         }
@@ -236,10 +261,12 @@ namespace Platuva.Game
             settlements.End();
             deck = null;
             rules = null;
+            reserve = null;
             gameId = null;
             ClearOverlay();
             applied = drawn = 0;
             Winner = -1;
+            selectedReserveIndex = -1;
             Ranking.Clear();
             Problem = null;
             Current = Phase.NotStarted;
@@ -253,9 +280,12 @@ namespace Platuva.Game
             builder.End();
             board.Clear();
             settlements.Begin(session.PlayerCount);
+            reserve = new TwoHexesReserve(biomes.terrains.Length, session.PlayerCount, TileDeck.SeedFrom(session.Seed));
+            selectedReserveIndex = -1;
             applied = drawn = 0;
             nextTurnAt = 0f;
             ClearOverlay();
+            reserve?.ClearTemporaryHold();
             Current = Phase.Waiting;
 
             isReplay = true;
@@ -286,6 +316,8 @@ namespace Platuva.Game
                 string text = moves[applied];
                 bool same = TurnMove.TryParse(text, out var move) && !move.IsPass && move.Player == overlayPlayer
                             && move.Origin.Equals(overlayOrigin) && move.Rotation == overlayRotation
+                            && move.IsReserve == overlayIsReserve
+                            && (!move.IsReserve || move.ReserveIndex == overlayIsReserveIndex)
                             && (overlayMove == null || overlayMove == text);
                 if (!same)
                 {
@@ -296,8 +328,12 @@ namespace Platuva.Game
                 // Already on the board, only the build of another player is left
                 bool buildDone = overlayMove != null;
                 bool skipTileEffects = overlayEmittedEffects;
+                bool wasReserve = overlayIsReserve || move.IsReserve;
+                int reserveIndex = move.IsReserve ? move.ReserveIndex : overlayIsReserveIndex;
                 ClearOverlay();
-                drawn++;
+                reserve?.ClearTemporaryHold();
+                if (wasReserve) reserve?.Consume(move.Player, reserveIndex);
+                else drawn++;
                 if (!buildDone) ApplyBuild(move, emitEffects: !skipTileEffects);
                 applied++;
             }
@@ -327,6 +363,30 @@ namespace Platuva.Game
             if (move.IsAuto)
             {
                 ApplyAutoMove(move);
+                return;
+            }
+            
+            // 2-Hex tile 
+            if (move.IsReserve)
+            {
+                if (reserve == null || !reserve.CanPick(move.Player, move.ReserveIndex)
+                                    || !reserve.TryGet(move.ReserveIndex, out var resEntry))
+                {
+                    Debug.LogWarning($"Reserve move '{text}' invalid or unavailable");
+                    return;
+                }
+
+                var prefab = twoHexTilePrefab ? twoHexTilePrefab : tilePrefab;
+                int cellCount = prefab ? prefab.CellCount : 2;
+                if (!rules.IsValid(move.Origin, move.Rotation, out var resReason, cellCount, hasVolcano:false))
+                {
+                    Debug.LogWarning($"Reserve move '{text}' refused: {resReason}");
+                    return;
+                }
+                
+                reserve.Consume(move.Player, move.ReserveIndex);
+                PlaceTwoHexTileWithEffects(move.Player, resEntry, move.Origin, move.Rotation, isReplay);
+                ApplyBuild(move, emitEffects: !isReplay);
                 return;
             }
 
@@ -389,6 +449,18 @@ namespace Platuva.Game
                 GameEffectsEvents.RaiseCatastropheTriggered(new CatastropheEvent(player, origin, rotation, cells, level, replay));
         }
 
+        void PlaceTwoHexTileWithEffects(int player, TwoHexesReserve.Entry entry, Hex origin, int rotation, bool replay)
+        {
+            var prefab = twoHexTilePrefab ? twoHexTilePrefab : tilePrefab;
+            var tile = Instantiate(prefab);
+            
+            tile.SetBiomes(biomes[entry.TerrainA], biomes[entry.TerrainB]);
+            board.Place(tile, origin, rotation);
+            
+            var cells = Tile.Cells(origin, rotation, tile.CellCount);
+            int level = board .LevelAt(origin);
+            GameEffectsEvents.RaiseTilePlaced(new TilePlacedEvent(player, origin, rotation, cells, level, isEruption: false, replay));
+        }
         void EmitBuildingConstructed(int player, BuildMove build, bool replay)
         {
             if (settlements == null) return;
@@ -396,6 +468,49 @@ namespace Platuva.Game
                 || targets == null || targets.Count == 0) return;
             
             GameEffectsEvents.RaiseBuildingPlaced(new BuildingPlacedEvent(player, build.Type, build.Expand, targets, replay));
+        }
+
+        public bool SelectedReserveTile(int reserveIndex)
+        {
+            int player = session != null ? session.CurrentPlayer : myPlayer;
+            if (Current != Phase.Tile || !session.IsMyTurn || reserve == null) return false;
+            if(!reserve.CanPick(player, reserveIndex) || !reserve.TryGet(reserveIndex, out var entry)) return false;
+            
+            selectedReserveIndex = reserveIndex;
+            tilePlacer.BeginTwoHex(biomes[entry.TerrainA], biomes[entry.TerrainB], rules, () => Hud.PointerOverUi);
+            return true;
+        }
+        
+        bool HasAvailableReserveTile()
+        {
+            if (reserve == null) return false;
+            for (int i = 0; i < reserve.Count; i++)
+                if (reserve.IsAvailable(i)) return true;
+            return false;
+        }
+        
+        void BeginFirstAvailableReserveTile(int player)
+        {
+            if (reserve == null) return;
+            for (int i = 0; i < reserve.Count; i++)
+            {
+                if (reserve.CanPick(player, i) && reserve.TryGet(i, out var entry))
+                {
+                    selectedReserveIndex = i;
+                    tilePlacer.BeginTwoHex(biomes[entry.TerrainA], biomes[entry.TerrainB], rules, () => Hud.PointerOverUi);
+                    return;
+                }
+            }
+        }
+
+        // Comeback to 3-Hex tile already drawn until a tile is laid 
+        public void UseDrawnTile()
+        {
+            if (Current != Phase.Tile || !session.IsMyTurn || selectedReserveIndex < 0) return;
+            if (!deck.TryGet(drawn, out var face)) return;
+
+            selectedReserveIndex = -1;
+            tilePlacer.Begin(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB], rules, () => Hud.PointerOverUi);
         }
 
         void BeginMyTurn()
@@ -408,20 +523,57 @@ namespace Platuva.Game
                 Submit(TurnMove.Pass(player));
                 return;
             }
-            if (!deck.TryGet(drawn, out var face)) return;
+
+            bool hasDeckTile = deck.TryGet(drawn, out var face);
+            bool hasReserveTile = reserve != null && reserve.CanPlayerUse(player) && HasAvailableReserveTile();
+            
+            if (!hasDeckTile && !hasReserveTile)
+            {
+                Submit(TurnMove.Pass(player));
+                return;
+            }
 
             myPlayer = player;
             HideOtherTurn();
-            tilePlacer.Begin(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB], rules, () => Hud.PointerOverUi);
+            if (hasDeckTile)
+                tilePlacer.Begin(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB], rules,
+                    () => Hud.PointerOverUi);
+            else
+                BeginFirstAvailableReserveTile(player);
             Current = Phase.Tile;
+            selectedReserveIndex = hasDeckTile ? -1 : selectedReserveIndex;
         }
 
         void OnTileChosen(Hex origin, int rotation)
         {
-            if (Current != Phase.Tile || !deck.TryGet(drawn, out var face)) return;
+            if (Current != Phase.Tile) return;
+            
+            int usedIndex = selectedReserveIndex;
+            selectedReserveIndex = -1;
 
-            PlaceTileWithEffects(myPlayer, face, origin, rotation, replay: false);
-            SetOverlay(myPlayer, origin, rotation, emitEffects: true);
+            if (usedIndex >= 0)
+            {
+                if (reserve != null && reserve.CanPick(myPlayer, usedIndex)
+                                    && reserve.TryGet(usedIndex, out var entry))
+                {
+                    PlaceTwoHexTileWithEffects(myPlayer, entry, origin, rotation, replay: false);
+                    reserve.HoldTemporary(myPlayer, usedIndex);
+                    SetOverlay(myPlayer, origin, rotation, emitEffects: true, isReserve: true, reserveIndex: usedIndex);
+                }
+                else
+                { // Comeback to 3-hex tile if 2-hex tile unavailable
+                    if (!deck.TryGet(drawn, out var fallbackFace)) return;
+                    PlaceTileWithEffects(myPlayer, fallbackFace, origin, rotation, replay: false);
+                    SetOverlay(myPlayer, origin, rotation, emitEffects: true);
+                }
+            }
+            else
+            {
+                // Normal behavior with deck (3 hexes)
+                if (!deck.TryGet(drawn, out var face)) return;
+                PlaceTileWithEffects(myPlayer, face, origin, rotation, replay: false);
+                SetOverlay(myPlayer, origin, rotation, emitEffects: true);
+            }
 
             if (settlements.CanBuildAnything(myPlayer))
             {
@@ -430,7 +582,9 @@ namespace Platuva.Game
             }
             else
             {
-                SubmitWithTile(TurnMove.TileOnly(myPlayer, origin, rotation));
+                SubmitWithTile(overlayIsReserve 
+                    ? TurnMove.ReserveTile(myPlayer, overlayIsReserveIndex, overlayOrigin, overlayRotation)
+                    : TurnMove.TileOnly(myPlayer, overlayOrigin, overlayRotation));
             }
         }
 
@@ -440,7 +594,8 @@ namespace Platuva.Game
         {
             if (Current == Phase.Tile)
             {
-                if (!AutoTurn.TryChooseTile(board, rules, out var origin, out int rotation))
+                bool reserveTile = selectedReserveIndex >= 0;
+                if (!AutoTurn.TryChooseTile(board, rules, out var origin, out int rotation, reserveTile ? 2 : 3, !reserveTile))
                 {
                     // No pose anywhere (should not happen on a board this size): give the turn away
                     tilePlacer.End();
@@ -456,7 +611,9 @@ namespace Platuva.Game
             {
                 builder.End();
                 if (AutoTurn.TryChooseBuild(settlements, myPlayer, out var build)) OnBuildChosen(build);
-                else SubmitWithTile(TurnMove.TileOnly(myPlayer, overlayOrigin, overlayRotation));
+                else SubmitWithTile(overlayIsReserve
+                    ? TurnMove.ReserveTile(myPlayer, overlayIsReserveIndex, overlayOrigin, overlayRotation)
+                    : TurnMove.TileOnly(myPlayer, overlayOrigin, overlayRotation));
             }
         }
 
@@ -465,14 +622,47 @@ namespace Platuva.Game
         {
             // A player already out only passes
             if (move.Player >= settlements.PlayerCount || settlements.Stocks[move.Player].Eliminated) return;
-            if (!deck.TryGet(drawn, out var face) || !AutoTurn.TryChooseTile(board, rules, out var origin, out int rotation))
+
+            if (deck.TryGet(drawn, out var face))
             {
-                Debug.LogWarning($"Automatic turn of player {move.Player} found no tile pose");
-                return;
+                if (!AutoTurn.TryChooseTile(board, rules, out var origin, out int rotation))
+                {
+                    Debug.LogWarning($"Automatic turn of player {move.Player} found no tile pose");
+                    return;
+                }
+                
+                drawn++;
+                PlaceTileWithEffects(move.Player, face, origin, rotation, isReplay);
+            }
+            else
+            { // Deck empty : player can use the first 2-hex tile available 
+                int index = -1;
+                for(int i = 0; i < (reserve?.Count ?? 0); i++)
+                {
+                    if (!reserve.CanPick(move.Player, i)) continue;
+                    index = i;
+                    break;
+                }
+
+                if (index < 0 || !reserve.TryGet(index, out var entry))
+                {
+                    Debug.LogWarning($"Automatic turn of player {move.Player} : no tile left to play");
+                    return;
+                }
+
+                var prefab = twoHexTilePrefab ? twoHexTilePrefab : tilePrefab;
+                int cellCount = prefab ? prefab.CellCount : 2;
+                if (!AutoTurn.TryChooseTile(board, rules, out var origin, out var rotation, cellCount,
+                        hasVolcano: false))
+                {
+                    Debug.LogWarning($"Automatic turn of player {move.Player} found no pose for a 2-hex tile");
+                    return;
+                }
+                
+                reserve.Consume(move.Player, index);
+                PlaceTwoHexTileWithEffects(move.Player, entry, origin, rotation, isReplay);
             }
 
-            drawn++;
-            PlaceTileWithEffects(move.Player, face, origin, rotation, isReplay);
             if (AutoTurn.TryChooseBuild(settlements, move.Player, out var build))
             {
                 if (!isReplay) EmitBuildingConstructed(move.Player, build, replay: false);
@@ -484,7 +674,10 @@ namespace Platuva.Game
         void OnBuildChosen(BuildMove build)
         {
             if (Current != Phase.Build) return;
-            SubmitWithTile(TurnMove.TileAndBuild(myPlayer, overlayOrigin, overlayRotation, build));
+            if(overlayIsReserve) 
+                SubmitWithTile(TurnMove.ReserveTile(myPlayer, overlayIsReserveIndex, overlayOrigin, overlayRotation, build));
+            else 
+                SubmitWithTile(TurnMove.TileAndBuild(myPlayer, overlayOrigin, overlayRotation, build));
         }
 
         // The build goes on our board right away, no waiting for the move to come back from the session
@@ -495,8 +688,8 @@ namespace Platuva.Game
             overlayMove = move.ToString();
             // The others keep seeing the final tile and build until the move lands in the log
             session.SetLive((move.HasBuild
-                ? LiveTurn.Placed(applied, move.Origin, move.Rotation, move.Build)
-                : LiveTurn.Placed(applied, move.Origin, move.Rotation)).ToString());
+                ? LiveTurn.Placed(applied, move.Origin, move.Rotation, move.Build, overlayIsReserve ? overlayIsReserveIndex : -1)
+                : LiveTurn.Placed(applied, move.Origin, move.Rotation, overlayIsReserve ? overlayIsReserveIndex : -1)).ToString());
             Submit(move);
         }
 
@@ -507,7 +700,7 @@ namespace Platuva.Game
             session.SubmitMove(move.ToString());
         }
 
-        void SetOverlay(int player, Hex origin, int rotation, bool emitEffects = false)
+        void SetOverlay(int player, Hex origin, int rotation, bool emitEffects = false, bool isReserve = false, int reserveIndex = -1)
         {
             overlayTile = true;
             overlayEmittedEffects  = emitEffects;
@@ -515,6 +708,8 @@ namespace Platuva.Game
             overlayOrigin = origin;
             overlayRotation = rotation;
             overlayMove = null;
+            overlayIsReserve = isReserve;
+            overlayIsReserveIndex =  reserveIndex;
         }
 
         void ClearOverlay()
@@ -523,6 +718,8 @@ namespace Platuva.Game
             overlayEmittedEffects = false;
             overlayMove = null;
             shownLive = null;
+            overlayIsReserve = false;
+            overlayIsReserveIndex = -1;
         }
 
         // Live view of the current player's turn, only redrawn when it changes
@@ -535,7 +732,8 @@ namespace Platuva.Game
 
             bool has = LiveTurn.TryParse(text, out var live) && live.Turn == applied;
             // A placed tile stays until the log says otherwise, only another pose replaces it
-            if (overlayTile && has && (!live.Locked || !live.Origin.Equals(overlayOrigin) || live.Rotation != overlayRotation))
+            if (overlayTile && has &&
+                (!live.Locked || !live.Origin.Equals(overlayOrigin) || live.Rotation != overlayRotation))
             {
                 Rebuild();
                 return;
@@ -549,20 +747,53 @@ namespace Platuva.Game
 
             tilePlacer.HideRemote();
             builder.HideRemote();
-            if (!deck.TryGet(drawn, out var face)) return;
 
+            if (live.IsReserve)
+            {
+                if (reserve == null || !reserve.CanPick(player, live.ReserveIndex) || !reserve.TryGet(live.ReserveIndex, out var resEntry))
+                {
+                    if(overlayTile) Rebuild();
+                    return;
+                }
+
+                var biomeA = biomes[resEntry.TerrainA];
+                var biomeB = biomes[resEntry.TerrainB];
+                
+                if (!live.Locked)
+                {
+                    tilePlacer.ShowRemoteTwoHex(biomeA, biomeB, live.Origin, live.Rotation);
+                    return;
+                }
+
+                if (!overlayTile)
+                {
+                    var prefab = twoHexTilePrefab ? twoHexTilePrefab : tilePrefab;
+                    int cellCount = prefab ? prefab.CellCount : 2;
+                    if (!rules.IsValid(live.Origin, live.Rotation, cellCount, hasVolcano:false)) return;
+                    PlaceTwoHexTileWithEffects(player, resEntry, live.Origin, live.Rotation, replay: false);
+                    SetOverlay(player, live.Origin, live.Rotation, emitEffects: true, isReserve:true, reserveIndex:live.ReserveIndex);
+                }
+
+                if (live.HasBuild) builder.ShowRemote(player, live.Build);
+                return;
+            }
+
+            if (!deck.TryGet(drawn, out var face)) return;
+            
             if (!live.Locked)
             {
-                tilePlacer.ShowRemote(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB], live.Origin, live.Rotation);
+                tilePlacer.ShowRemote(biomes.volcano, biomes[face.TerrainA], biomes[face.TerrainB], live.Origin,
+                    live.Rotation);
                 return;
             }
 
             if (!overlayTile)
             {
                 if (!rules.IsValid(live.Origin, live.Rotation)) return;
-                PlaceTileWithEffects(player, face, live.Origin, live.Rotation, replay:false);
+                PlaceTileWithEffects(player, face, live.Origin, live.Rotation, replay: false);
                 SetOverlay(player, live.Origin, live.Rotation, emitEffects: true);
             }
+
             if (live.HasBuild) builder.ShowRemote(player, live.Build);
         }
 
@@ -580,7 +811,19 @@ namespace Platuva.Game
                 if (!stock.Eliminated) alive++;
 
             int winner = settlements.Winner;
-            if (winner < 0 && alive > 0 && deck.Remaining(drawn) > 0) return;
+            bool canAnyPlayerUseReserve = false;
+            if (reserve != null && HasAvailableReserveTile())
+            {
+                for (int p = 0; p < settlements.PlayerCount; p++)
+                {
+                    if (!settlements.Stocks[p].Eliminated && reserve.CanPlayerUse(p))
+                    {
+                        canAnyPlayerUseReserve = true;
+                        break;
+                    }
+                }
+            }
+            if (winner < 0 && alive > 0 && (deck.Remaining(drawn) > 0 || canAnyPlayerUseReserve)) return;
 
             if (Current != Phase.Over) overAt = Time.time;
             Winner = winner;

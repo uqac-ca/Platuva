@@ -38,6 +38,8 @@ namespace Platuva.Buildings
         Hex shownHex;
         bool shownExpand;
         bool shown, dirty;
+        
+        int beginFrame = -1;
 
         public event Action<BuildMove> Chosen;
         public bool Active { get; private set; }
@@ -79,6 +81,7 @@ namespace Platuva.Buildings
             Player = player;
             Active = true;
             dirty = true;
+            beginFrame = Time.frameCount;
         }
 
         public void End()
@@ -143,7 +146,7 @@ namespace Platuva.Buildings
             HasHover = valid;
             HoverMove = move;
 
-            if (valid && Input.GetMouseButtonDown(0))
+            if (valid && Input.GetMouseButtonDown(0) && Time.frameCount != beginFrame)
             {
                 End();
                 Chosen?.Invoke(move);

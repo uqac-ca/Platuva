@@ -21,10 +21,12 @@ namespace Platuva.Game
         Texture2D texture;
         Color shownVolcano, shownA, shownB;
         int shownRotation = -1;
+        int shownCellCount = -1;
 
-        public Texture2D Get(Color volcano, Color terrainA, Color terrainB, int rotation)
+        public Texture2D Get(Color volcano, Color terrainA, Color terrainB, int rotation, int cellCount = 3)
         {
-            if (texture && rotation == shownRotation && volcano == shownVolcano && terrainA == shownA && terrainB == shownB)
+            if (texture && cellCount == shownCellCount && rotation == shownRotation 
+                && volcano == shownVolcano && terrainA == shownA && terrainB == shownB)
                 return texture;
 
             if (!texture)
@@ -37,26 +39,28 @@ namespace Platuva.Game
                 };
             }
 
-            Draw(new[] { volcano, terrainA, terrainB }, rotation);
+            Draw(cellCount == 2 ? new [] { volcano, terrainA } : new[] { volcano, terrainA, terrainB }, rotation);
             texture.SetPixels32(pixels);
             texture.Apply();
             shownVolcano = volcano;
             shownA = terrainA;
             shownB = terrainB;
             shownRotation = rotation;
+            shownCellCount = cellCount;
             return texture;
         }
 
         void Draw(Color[] colors, int rotation)
         {
-            var cells = Tile.Cells(new Hex(0, 0), rotation);
-            var centers = new Vector2[3];
+            int count = colors.Length;
+            var cells = Tile.Cells(new Hex(0, 0), rotation, count);
+            var centers = new Vector2[count];
             var middle = Vector2.zero;
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < count; i++)
             {
                 var p = cells[i].ToPosition(1f);
                 centers[i] = new Vector2(p.x, p.z);
-                middle += centers[i] / 3f;
+                middle += centers[i] / count;
             }
 
             float pixel = Span / Size;
@@ -66,7 +70,7 @@ namespace Platuva.Game
             {
                 var world = middle + new Vector2((x + 0.5f) / Size - 0.5f, (y + 0.5f) / Size - 0.5f) * Span;
                 var color = new Color(0f, 0f, 0f, 0f);
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < count; i++)
                 {
                     var d = world - centers[i];
                     float edge = EdgeDistance(d);
@@ -74,7 +78,7 @@ namespace Platuva.Game
 
                     // Fill, dark border on the rim, crater dot on the volcano
                     var fill = colors[i];
-                    if (i == 0 && d.magnitude < CraterRadius) fill = Color.Lerp(fill, Outline, 0.55f);
+                    if (i == 0 && count == 3 && d.magnitude < CraterRadius) fill = Color.Lerp(fill, Outline, 0.55f);
                     float rim = Mathf.Clamp01((edge - (inner - Border)) / pixel);
                     color = Color.Lerp(fill, Outline, rim);
                     // Smooth outer edge
@@ -93,5 +97,15 @@ namespace Platuva.Game
             float c = Mathf.Abs(0.5f * d.x - Apothem * d.y);
             return Mathf.Max(a, Mathf.Max(b, c));
         }
+        
+        public void Dispose()
+        {
+            if(texture) UnityEngine.Object.Destroy(texture);
+            texture = null;
+            shownRotation = -1;
+            shownCellCount = -1;
+        }
     }
+    
+    
 }

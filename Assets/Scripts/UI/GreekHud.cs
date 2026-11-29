@@ -13,6 +13,7 @@ namespace Platuva.UI
 {
     // In-game HUD of the Greek civilization (alpha: every player uses it), a painted fresco in a Canvas
     // Top: a Doric frieze, one metope per player (hoplite shield, name, pieces left), a laurel wreath on the player to play
+    // Top right : a panel displaying 2-Hex tiles available according to the number of players 
     // Under it: a clepsydra for the turn timer. Bottom center: a stoa, one painted bay per build action.
     // Bottom left: a stele with the turn. Bottom right: a kylix holding the tile to place. End: Nike and the ranking.
     // Built from code when a scene with a GameLoop loads, the art comes from UiAssets (Addressables, drawn at 2x).
@@ -77,6 +78,14 @@ namespace Platuva.UI
 
         // Kylix
         RectTransform kylix;
+        
+        // 2-Hex tile reserve 
+        RectTransform reservePanel;
+        int reserveCountShown = -1;
+        readonly List<ReserveSlot> reserveSlots = new List<ReserveSlot>();
+        readonly List<TilePreview> reservePreviews = new List<TilePreview>();
+        Text reserveTitleText;
+
 
         // A part of the fresco, for the tutorial frames, null when hidden. French names first, the art names work too:
         // "batiments" (frieze, players and buildings left), "chrono" (clepsydra, turn timer), "actions" (stoa, build buttons),
@@ -133,7 +142,16 @@ namespace Platuva.UI
             public Text Label;
             public bool Over;
         }
-
+        
+        class ReserveSlot
+        {
+            public RectTransform Root;
+            public RawImage Icon;
+            public Image Dim;
+            public Outline SelectionOutline;
+            public Text Status;
+        }
+        
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Hook()
         {
@@ -204,6 +222,7 @@ namespace Platuva.UI
             BuildStoa();
             BuildStele();
             BuildKylix();
+            BuildReserve();
             BuildHeatKey();
             BuildBanner();
             BuildEnding();
@@ -572,7 +591,7 @@ namespace Platuva.UI
             hintPlaque.gameObject.SetActive(building || myTile);
             hintPlaque.anchoredPosition = new Vector2(0f, building ? 266f * eased + 4f : 12f);
             if (myTile && !building)
-                hintText.text = $"<b>Pose ta tuile</b>\nClic gauche : poser  ·  R / clic droit : tourner la tuile  ·  {KeyBindings.TurnLabel} : tourner la vue";
+                hintText.text = $"<b>Pose ta tuile</b>\nClic gauche : poser  ·  R / clic droit : tourner la tuile  ·  {KeyBindings.TurnLabel} : tourner la vue\nC : changer le type de tuile ";
             if (!building || !stoa.gameObject.activeSelf) return;
 
             int selected = placer.SelectedAction;
@@ -683,11 +702,22 @@ namespace Platuva.UI
             if (!has) return;
 
             var placerTile = game.TilePlacer;
-            tileImage.texture = preview.Get(volcano.color, terrainA.color, terrainB.color, placerTile.Rotation);
+            int cells = volcano ? 3 : 2;
+
+            Color ca = terrainA ? terrainA.color : Color.grey;
+            Color cb = terrainB ? terrainB.color : Color.grey;
+            Color c0 = volcano ? volcano.color : ca;
+            Color c1 = volcano ? ca : cb ;
+            Color c2 = cb; 
+            
+            tileImage.texture = preview.Get(c0, c1, c2, placerTile.Rotation, cells);
             string land = placerTile.HasHover
                 ? $"Se pose au niveau <b>{placerTile.HoverLevel}</b>" + (placerTile.HoverLevel > 1 ? "  <color=#ff6a40>(éruption)</color>" : "")
                 : "<i>Survole l'île pour la poser</i>";
-            tileText.text = $"{Named(volcano)}  ·  {Named(terrainA)}  ·  {Named(terrainB)}\n{land}";
+            string biomesLine = volcano 
+                ? $"{Named(volcano)}  ·  {Named(terrainA)}  ·  {Named(terrainB)}"
+                : $"{Named(terrainA)}  ·  {Named(terrainB)}  <i>(2 hex)</i>";
+            tileText.text = $"{biomesLine}\n{land}";
         }
 
         // Biome name in its own color, as bright as it goes
@@ -706,6 +736,210 @@ namespace Platuva.UI
             return $"<color=#{ColorUtility.ToHtmlStringRGB(c * k)}><b>{name}</b></color>";
         }
 
+        // ---------------------------------------------------------------- reserve (2-Hex tile to place)
+        void BuildReserve()
+        {
+            // Panel anchored top right 
+            reservePanel = Anchored("Reserve2Hex", root, new Vector2(1f, 1f), new Vector2(-14f, -64f), new Vector2(360f, 200f));
+            Paint(reservePanel, "plaque_no_handles", Image.Type.Sliced).raycastTarget = true;
+            reserveTitleText = Label("Title", reservePanel, display, 16, Ink, TextAnchor.MiddleCenter, 18, 25, 308, 22);
+            reserveTitleText.text = "Tuiles spéciales";
+        }
+
+        void RebuildReserveSlots(int count)
+        {
+            reserveCountShown = count;
+            foreach (var slot in reserveSlots)
+                if (slot.Root) Destroy(slot.Root.gameObject);
+            reserveSlots.Clear();
+
+            while (reservePreviews.Count < count) reservePreviews.Add(new TilePreview());
+
+            float previewSize = 72f;
+            float gapX = 14f;
+            float gapY = 12f;
+            float headerH = 54f;
+            float padX = 24f;
+            float padY = 18f;
+
+            float labelH = 18f;
+            float cellH = previewSize + labelH;
+
+            int rows = count <= 2 ? 1 : 2;
+            float totalW = Mathf.Max(260f, 2* previewSize + gapX + 2f * padX);
+            float panelH = headerH + rows * cellH + Mathf.Max(0, rows - 1) * gapY + padY;
+            reservePanel.sizeDelta = new Vector2(totalW, panelH);
+
+            // Title and 2-Hex tiles centered
+            if (reserveTitleText) reserveTitleText.rectTransform.sizeDelta = new Vector2(totalW - 32f, 22f);
+            
+            for (int i = 0; i < count; i++)
+            {
+                float x, y;
+
+                if (count == 2)
+                { // 2 tiles : centered on the same line
+                    float rowW = 2f * previewSize + gapX;
+                    float startX = (totalW - rowW) * 0.5f;
+                    x = startX + i * (previewSize + gapX);
+                    y = headerH;
+                }
+                else if (count == 3)
+                { // 3 tiles : 2 at the top , third centered at the bottom
+                    if (i < 2)
+                    {
+                        float rowW = 2f * previewSize + gapX;
+                        float startX = (totalW - rowW) * 0.5f;
+                        x =  startX + i * (previewSize + gapX);
+                        y = headerH;
+                    }
+                    else
+                    {
+                        x = (totalW - previewSize) * 0.5f;
+                        y = headerH + cellH + gapY;
+                    }
+                }
+                else
+                { // 4 tiles : placement like on a die (2*2)
+                    int col = i % 2;
+                    int row = i / 2;
+                    float rowW = 2f * previewSize + gapX;
+                    float startX = (totalW - rowW) * 0.5f;
+                    x = startX + col * (previewSize + gapX);
+                    y = headerH + row *(cellH + gapY);
+                    
+                }
+
+                var slot = new ReserveSlot { Root = Node($"Slot{i}", reservePanel, x, y, previewSize, previewSize)};
+                slot.Icon = Node("Preview", slot.Root, 0, 0, previewSize, previewSize).gameObject.AddComponent<RawImage>();
+                slot.Icon.raycastTarget = true;
+                slot.SelectionOutline = slot.Icon.gameObject.AddComponent<Outline>();
+                slot.SelectionOutline.effectColor = Color.white;
+                slot.SelectionOutline.effectDistance = new Vector2(3f, -3f);
+                slot.SelectionOutline.enabled = false;
+                slot.Dim = Node("Dim", slot.Root, 0, 0, previewSize, previewSize).gameObject.AddComponent<Image>();
+                slot.Dim.color = new Color(0.1f, 0.08f, 0.07f, 0.65f);
+                slot.Dim.raycastTarget = false;
+                slot.Dim.enabled = false;
+                slot.Status = Label("Status", slot.Root, body, 13, Ink, TextAnchor.MiddleCenter, -gapX * 0.5f,
+                    previewSize + 1f, previewSize + gapX, labelH);
+                
+                int slotIndex = i;
+                var btn = slot.Icon.gameObject.AddComponent<Button>();
+                btn.targetGraphic = slot.Icon;
+                btn.transition = Selectable.Transition.None;
+                btn.onClick.AddListener(() => OnReserveSlotClicked(slotIndex));
+                
+                reserveSlots.Add(slot);
+            }
+        }
+        
+        void CycleTileWithC()
+        {
+            if (!game || game.Current != GameLoop.Phase.Tile || game.Session == null || !game.Session.IsMyTurn) return;
+            if(!game.CanCurrentPlayerUseReserve || game.Reserve == null ) return;
+            
+            int count = game.Reserve.Count;
+            if (count <= 0) return;
+            
+            // if 3-Hex tile, taking the first 2-Hex tile available 
+            // if 2-hex tile, taking the next one available then comeback to the 3-hex tile drawn
+            int start = game.UsingReserveTile ? game.SelectedReserveIndex + 1 : 0;
+            for(int i = start; i < count; i++)
+            {
+                if (game.Reserve.IsAvailable(i))
+                {
+                    game.SelectedReserveTile(i);
+                    return;
+                }
+            }
+            if(game.UsingReserveTile)
+            {
+                game.UseDrawnTile();
+            }
+        }
+        
+        void OnReserveSlotClicked(int index)
+        {
+            if (!game || game.Current != GameLoop.Phase.Tile || game.Session == null || !game.Session.IsMyTurn) return;
+            if (!game.CanCurrentPlayerUseReserve || game.Reserve == null) return;
+
+            if (game.UsingReserveTile && game.SelectedReserveIndex == index)
+            {
+                game.UseDrawnTile();
+                return;
+            }
+
+            if (game.Reserve.IsAvailable(index))
+            {
+                game.SelectedReserveTile(index);
+            }
+        }
+
+        void UpdateReserve()
+        {
+            if (game && game.Reserve != null && game.Biomes != null
+                && game.Current != GameLoop.Phase.NotStarted && game.Current != GameLoop.Phase.Over)
+            {
+                reservePanel.anchoredPosition = new Vector2(-14f, -12f);
+                reservePanel.gameObject.SetActive(true);
+            }
+            else
+            {
+                reservePanel.gameObject.SetActive(false);
+                return;
+            }
+
+            bool CanPickNow = game.Current == GameLoop.Phase.Tile
+                              && game.Session != null && game.Session.IsMyTurn
+                              && game.CanCurrentPlayerUseReserve;
+            
+            if (CanPickNow && Input.GetKeyDown(KeyCode.C)) CycleTileWithC();
+
+            var reserve = game.Reserve;
+            int count = reserve.Count;
+            if (count != reserveCountShown) RebuildReserveSlots(count);
+
+            bool usingReserve = game.UsingReserveTile;
+            int rot = game.TilePlacer ? game.TilePlacer.Rotation : 0;
+            
+            int turnPlayer = game.TurnPlayer;
+            bool turnPlayerCanUse = turnPlayer >= 0 && reserve.CanPlayerUse(turnPlayer);
+            
+            for (int i = 0; i < reserveSlots.Count; i++)
+            {
+                var slot = reserveSlots[i];
+                if (!reserve.TryGet(i, out var entry))
+                {
+                    slot.Root.gameObject.SetActive(false);
+                    continue;
+                }
+                slot.Root.gameObject.SetActive(true);
+
+                bool available = reserve.IsAvailable(i);
+                bool canUse = game.CanCurrentPlayerUseReserve;
+                bool selected = canUse && usingReserve && game.SelectedReserveIndex == i;
+
+                var biomeA = game.Biomes[entry.TerrainA];
+                var biomeB = game.Biomes[entry.TerrainB];
+                Color colA = biomeA ? biomeA.color : Color.black;
+                Color colB = biomeB ? biomeB.color : Color.black;
+
+                slot.Icon.texture = reservePreviews[i].Get(colA, colB, colB, rot, cellCount: 2);
+                slot.Dim.enabled = !available || !canUse;
+                slot.Icon.color = selected ? new Color(0.8f, 1f, 0.85f, 1f) : Color.white;
+                
+                if (slot.SelectionOutline) slot.SelectionOutline.enabled = selected;
+                
+                if (slot.Status)
+                {
+                    bool playable = available && turnPlayerCanUse;
+                    slot.Status.text = turnPlayer < 0 ? "" : playable ? "Disponible" : "Déjà utilisée";
+                    slot.Status.color = playable ? LightOchre : Faded;
+                }
+            }
+        }
+        
         // ---------------------------------------------------------------- height map key
 
         void BuildHeatKey()
@@ -755,6 +989,7 @@ namespace Platuva.UI
 
         void UpdateBanner(float dt)
         {
+            if (game && game.Current == GameLoop.Phase.NotStarted) lastTurn = -2;
             if (game && (game.Current == GameLoop.Phase.Waiting || game.Current == GameLoop.Phase.Tile) && game.TurnPlayer != lastTurn)
             {
                 lastTurn = game.TurnPlayer;
@@ -918,6 +1153,7 @@ namespace Platuva.UI
             UpdateStoa(dt);
             UpdateStele();
             UpdateKylix();
+            UpdateReserve();
             UpdateHeatKey();
             UpdateBanner(dt);
             UpdateEnding();
@@ -929,6 +1165,9 @@ namespace Platuva.UI
         void OnDestroy()
         {
             Hud.CanvasHud = false;
+            preview.Dispose();
+            foreach (var p in reservePreviews) p.Dispose();
+            reservePreviews.Clear();
         }
     }
 }

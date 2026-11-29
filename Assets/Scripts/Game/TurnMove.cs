@@ -25,8 +25,10 @@ namespace Platuva.Game
         public readonly int Rotation;
         public readonly bool HasBuild;
         public readonly BuildMove Build;
+        public readonly bool IsReserve;
+        public readonly int ReserveIndex;
 
-        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build, bool isAuto = false, bool isSetup = false)
+        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build, bool isAuto = false, bool isSetup = false, bool isReserve = false,  int reserveIndex = -1)
         {
             Player = player;
             IsPass = isPass;
@@ -36,6 +38,8 @@ namespace Platuva.Game
             Rotation = rotation;
             HasBuild = hasBuild;
             Build = build;
+            IsReserve = isReserve;
+            ReserveIndex = reserveIndex;
         }
 
         public static TurnMove Pass(int player) => new TurnMove(player, true, default, 0, false, default);
@@ -54,12 +58,21 @@ namespace Platuva.Game
         public static TurnMove TileOnly(int player, Hex origin, int rotation) =>
             new TurnMove(player, false, origin, Normalize(rotation), false, default);
 
+        // A tile laid from 2-Hex tile deck
+        public static TurnMove ReserveTile(int player, int reserveIndex, Hex origin, int rotation, BuildMove? build = null) =>
+            new TurnMove(player, false, origin, Normalize(rotation), build.HasValue, build ?? default, isReserve: true, reserveIndex:  reserveIndex);
+        
         static int Normalize(int rotation) => ((rotation % 6) + 6) % 6;
 
         public override string ToString()
         {
             if (IsPass) return $"{Player}@{PassText}";
             if (IsAuto) return $"{Player}@{AutoText}";
+            if (IsReserve)
+            {
+                string buildPart = HasBuild ? Build.ToString() : NoBuildText;
+                return $"{Player}@r{ReserveIndex}:{Origin.Q},{Origin.R},{Rotation}|{buildPart}";
+            }
             return $"{Player}@{Origin.Q},{Origin.R},{Rotation}|{(IsSetup ? SetupText : HasBuild ? Build.ToString() : NoBuildText)}";
         }
 
@@ -80,6 +93,32 @@ namespace Platuva.Game
             if (text == AutoText)
             {
                 move = Auto(player);
+                return true;
+            }
+
+            if (text.StartsWith("r"))
+            {
+                int colon = text.IndexOf(':');
+                if (colon <= 1 || !int.TryParse(text.Substring(1, colon - 1), out int resIndex)) return false;
+
+                var resHalves = text.Substring(colon + 1).Split('|');
+                if (resHalves.Length != 2) return false;
+
+                var resTile = resHalves[0].Split(',');
+                if (resTile.Length != 3
+                    || !int.TryParse(resTile[0], out int rq) || !int.TryParse(resTile[1], out int rr)
+                    || !int.TryParse(resTile[2], out int rRot))
+                    return false;
+
+                var resOrigin = new Hex(rq, rr);
+                if (resHalves[1] == NoBuildText)
+                {
+                    move = ReserveTile(player, resIndex, resOrigin, rRot);
+                    return true;
+                }
+
+                if (!BuildMove.TryParse(resHalves[1], out var resBuild)) return false;
+                move = ReserveTile(player, resIndex, resOrigin, rRot, resBuild);
                 return true;
             }
 

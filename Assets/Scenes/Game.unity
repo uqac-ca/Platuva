@@ -853,6 +853,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   board: {fileID: 1465925007}
   tilePrefab: {fileID: 8548400848959325010, guid: 0d8b9e862b9491e41ba124dc21ebd3a1, type: 3}
+  twoHexTilePrefab: {fileID: 8548400848959325010, guid: 63c278b915bc27a449aedd15928684b8, type: 3}
   biomes: {fileID: 11400000, guid: 6ab04d5163cc16c42b2071c88ce4c56e, type: 2}
   settlements: {fileID: 2104554263}
   builder: {fileID: 2104554261}
@@ -878,6 +879,7 @@ MonoBehaviour:
   board: {fileID: 1465925007}
   cam: {fileID: 0}
   tilePrefab: {fileID: 8548400848959325010, guid: 0d8b9e862b9491e41ba124dc21ebd3a1, type: 3}
+  twoHexTilePrefab: {fileID: 8548400848959325010, guid: 63c278b915bc27a449aedd15928684b8, type: 3}
   ghostMaterial: {fileID: 2100000, guid: f761f509a890b5541867af835a32dc1f, type: 2}
   ghostHover: 0.15
   validColor: {r: 0.2, g: 1, b: 0.3, a: 0.6}

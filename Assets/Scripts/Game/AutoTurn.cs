@@ -11,7 +11,7 @@ namespace Platuva.Game
     public static class AutoTurn
     {
         // Calm poses first: growing the island before an eruption that could crush huts
-        public static bool TryChooseTile(Board board, TileRules rules, out Hex origin, out int rotation)
+        public static bool TryChooseTile(Board board, TileRules rules, out Hex origin, out int rotation, int cellCount = 3, bool hasVolcano = true)
         {
             origin = default;
             rotation = 0;
@@ -19,7 +19,7 @@ namespace Platuva.Game
             Hex eruptionOrigin = default;
             int eruptionRotation = 0;
 
-            int radius = Mathf.CeilToInt(board.WorldRadius / (board.HexSize * 1.7320508f));
+            int radius = Mathf.CeilToInt(board.WorldRadius / (board.HexSize * 1.5f));
             for (int q = -radius; q <= radius; q++)
             for (int r = -radius; r <= radius; r++)
             {
@@ -27,7 +27,7 @@ namespace Platuva.Game
                 if (!board.Contains(hex)) continue;
                 for (int rot = 0; rot < 6; rot++)
                 {
-                    var placement = rules.Check(hex, rot, out _);
+                    var placement = rules.Check(hex, rot, out _, cellCount, hasVolcano);
                     if (placement == Placement.Invalid) continue;
                     if (placement != Placement.Eruption)
                     {

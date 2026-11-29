@@ -240,7 +240,9 @@ namespace Platuva.Menu.EditorTools
             "• <i>Éruption</i> : la tuile se pose par-dessus d'autres tuiles et monte d'un niveau. " +
             "Son volcan va sur un volcan, tourné autrement ; elle recouvre au moins deux tuiles ; " +
             "ses trois cases sont au même niveau, sans vide dessous.\n" +
-            "Une éruption écrase les huttes qu'elle recouvre, mais jamais un village entier, ni un temple, ni une tour.\n\n" +
+            "Une éruption écrase les huttes qu'elle recouvre, mais jamais un village entier, ni un temple, ni une tour.\n" +
+            "• <i>Extension</i> Il est possible de poser une tuile n'ayant que deux biomes. En revanche, il n'y en a "+
+            "qu'une disponible par joueur alors pense à l'utiliser au bon moment.\n\n" +
 
             "<b>Construire</b>\n" +
             "Des bâtiments d'un même joueur qui se touchent forment un <i>village</i>. On ne construit jamais sur un volcan.\n" +
@@ -261,9 +263,9 @@ namespace Platuva.Menu.EditorTools
             "L'hôte choisit la durée d'un tour, de 10 secondes à 5 minutes. Si le temps s'écoule, le jeu joue le tour à ta place.\n\n" +
 
             "<b>Les commandes</b>\n" +
-            "Clic gauche : poser · R ou clic droit : tourner la tuile · 1, 2, 3 : hutte, temple, tour · " +
-            "Maj : une seule hutte contre ton village · molette : zoom · Tab : voir les niveaux. " +
-            "Les touches de la caméra se choisissent dans les Options.\n\n" +
+            "Clic gauche : poser · R ou clic droit : tourner la tuile · C : changer le type de la tuile ·" +
+            "1, 2, 3 : hutte, temple, tour · Maj : une seule hutte contre ton village · molette : zoom ·"+
+            " Tab : voir les niveaux. Les touches de la caméra se choisissent dans les Options.\n\n" +
 
             "<i>Pour apprendre en jouant, lance le tutoriel.</i>";
 

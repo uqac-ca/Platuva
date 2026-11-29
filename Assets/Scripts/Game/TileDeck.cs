@@ -81,7 +81,7 @@ namespace Platuva.Game
         }
 
         // Small xorshift generator, written here so every client and platform gets the exact same numbers
-        struct Random32
+        internal struct Random32
         {
             uint state;
 
