@@ -20,6 +20,11 @@ namespace Platuva.Terrain
         const float NoWater = -1000f;
         // Extra depth needed to hold water where a lake barely reaches
         const float DryMargin = 0.35f;
+        // A lake only holds water where its natural ground (before the basin is carved) reaches the waterline:
+        // full down to HoldKeep under it, none past HoldDrop. Where the ground falls away (a lower tile, the sea)
+        // the flat surface would otherwise hang in the air over the slope as a thin film
+        const float HoldKeep = 0.04f;
+        const float HoldDrop = 0.2f;
 
         [SerializeField] Board board;
         [SerializeField] BiomeSet biomes;
@@ -466,8 +471,10 @@ namespace Platuva.Terrain
                     var p = coreCenter + (a * i + b * j) / n;
                     float mask = Lake(p, out float surface);
                     float depth = surface - Height(p);
-                    // Where a lake barely reaches, the ground must lie well under the surface to hold water
-                    depth -= DryMargin * (1f - Smooth(0f, 0.4f, mask));
+                    // Where a lake barely reaches, the ground must lie well under the surface to hold water,
+                    // and where it does not reach at all there is none, however low the ground (a lower tile)
+                    float dry = 1f - Smooth(0f, 0.4f, mask);
+                    depth -= dry * Mathf.Max(DryMargin, depth + 0.01f);
                     waterVerts.Add(toLocal.MultiplyPoint3x4(new Vector3(p.x, surface, p.z)));
                     waterNormals.Add(toLocal.MultiplyVector(Vector3.up).normalized);
                     waterDepths.Add(new Vector2(depth, 0f));
@@ -590,6 +597,14 @@ namespace Platuva.Terrain
                     mask *= Smooth(0.9f, 1.5f, d);
                 else if (nearLevels[i] > level)
                     mask *= Smooth(0.45f, 0.95f, d);
+            }
+
+            // No basin and no water where the natural ground lies under the waterline: the shore stops at the brink.
+            // Deep inside a lake (merged cells) the basin holds anyway, so it never gets holes
+            if (mask > 0f && mask < 1f)
+            {
+                float holds = Smooth(surface - HoldDrop, surface - HoldKeep, GroundHeight(p));
+                mask *= Mathf.Max(holds, Smooth(0.85f, 1f, mask));
             }
             return mask;
         }

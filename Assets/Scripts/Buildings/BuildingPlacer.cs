@@ -126,8 +126,10 @@ namespace Platuva.Buildings
         {
             if (!Active) return;
 
-            for (int i = 0; i < ActionCount && !Hud.InputBlocked; i++)
-                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
+            // Not while typing in the chat, nor behind a menu (pause, options)
+            if (!Hud.Typing && !Hud.InputBlocked)
+                for (int i = 0; i < ActionCount; i++)
+                    if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
 
             var board = settlements.Board;
             HasHover = false;

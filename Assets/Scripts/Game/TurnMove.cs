@@ -9,6 +9,7 @@ namespace Platuva.Game
     // "p@pass"              turn of a player who is already out
     // "p@auto"              time ran out: every client plays the same automatic turn (AutoTurn)
     // "p@q,r,rot|-"         setup tile placed before the game (no build, nobody is out): the starting volcanoes
+    // "p@left"              the player left the game (written by the host): out for the rest of it, buildings stay
     // The tile biomes are not sent, every client draws the same deck
     public readonly struct TurnMove
     {
@@ -16,11 +17,13 @@ namespace Platuva.Game
         const string NoBuildText = "x";
         const string AutoText = "auto";
         const string SetupText = "-";
+        const string LeftText = "left";
 
         public readonly int Player;
         public readonly bool IsPass;
         public readonly bool IsAuto;
         public readonly bool IsSetup;
+        public readonly bool IsLeft;
         public readonly Hex Origin;
         public readonly int Rotation;
         public readonly bool HasBuild;
@@ -28,7 +31,7 @@ namespace Platuva.Game
         public readonly bool IsReserve;
         public readonly int ReserveIndex;
 
-        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build, bool isAuto = false, bool isSetup = false, bool isReserve = false,  int reserveIndex = -1)
+        TurnMove(int player, bool isPass, Hex origin, int rotation, bool hasBuild, BuildMove build, bool isAuto = false, bool isSetup = false, bool isReserve = false,  int reserveIndex = -1, bool isLeft = false)
         {
             Player = player;
             IsPass = isPass;
@@ -40,9 +43,13 @@ namespace Platuva.Game
             Build = build;
             IsReserve = isReserve;
             ReserveIndex = reserveIndex;
+            IsLeft = isLeft;
         }
 
         public static TurnMove Pass(int player) => new TurnMove(player, true, default, 0, false, default);
+
+        // The player left the game: eliminated, its buildings stay on the island
+        public static TurnMove Left(int player) => new TurnMove(player, false, default, 0, false, default, isLeft: true);
 
         // Time ran out, the tile and build are picked by AutoTurn on every client
         public static TurnMove Auto(int player) => new TurnMove(player, false, default, 0, false, default, true);
@@ -67,6 +74,7 @@ namespace Platuva.Game
         public override string ToString()
         {
             if (IsPass) return $"{Player}@{PassText}";
+            if (IsLeft) return $"{Player}@{LeftText}";
             if (IsAuto) return $"{Player}@{AutoText}";
             if (IsReserve)
             {
@@ -93,6 +101,11 @@ namespace Platuva.Game
             if (text == AutoText)
             {
                 move = Auto(player);
+                return true;
+            }
+            if (text == LeftText)
+            {
+                move = Left(player);
                 return true;
             }
 

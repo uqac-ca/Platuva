@@ -1,5 +1,6 @@
 // Biome terrain: up to 6 biomes blended by per vertex weights (uv1, uv2) and by height,
-// texture arrays sampled in world space. Cliffs use triplanar rock, lava cracks glow.
+// texture arrays sampled in world space. Steep ground keeps its own biome, projected triplanar so it does not
+// stretch: a tile reads as its type only (a volcano cone keeps its basalt and glow). Lava cracks glow.
 // uv3: x water height, y lake influence, z cell level. Water tints and wets the ground.
 Shader "Platuva/BiomeTerrain"
 {
@@ -14,7 +15,6 @@ Shader "Platuva/BiomeTerrain"
         _HeightInfluence ("Height influence on blending", Range(0, 1.5)) = 0.8
         _MacroScale ("Color variation scale", Float) = 0.09
         _MacroStrength ("Color variation strength", Range(0, 0.6)) = 0.22
-        _CliffLayer ("Cliff layer index", Float) = 4
         _CliffStart ("Cliff starts (normal.y)", Range(0, 1)) = 0.88
         _CliffEnd ("Cliff full (normal.y)", Range(0, 1)) = 0.62
         _LavaStrength ("Lava glow", Range(0, 6)) = 2.4
@@ -36,7 +36,7 @@ Shader "Platuva/BiomeTerrain"
         sampler2D _Caustics;
         float _PatternScale, _NormalStrength, _BlendSoftness, _HeightInfluence;
         float _MacroScale, _MacroStrength;
-        float _CliffLayer, _CliffStart, _CliffEnd;
+        float _CliffStart, _CliffEnd;
         float _LavaStrength, _WaterAbsorb, _CausticsStrength;
         fixed4 _WaterTint;
         // Set by Tile.Heatmap
@@ -80,6 +80,20 @@ Shader "Platuva/BiomeTerrain"
                         lerp(hash(i + float2(0, 1)), hash(i + float2(1, 1)), f.x), f.y);
         }
 
+        // One layer of the arrays projected on the three axes, blended by the normal (bn)
+        void Triplanar(float layer, float3 wp, float3 bn, out float3 color, out float4 detail)
+        {
+            float3 sx = float3(wp.zy * _PatternScale, layer);
+            float3 sy = float3(wp.xz * _PatternScale, layer);
+            float3 sz = float3(wp.xy * _PatternScale, layer);
+            color = UNITY_SAMPLE_TEX2DARRAY(_Patterns, sx).rgb * bn.x
+                  + UNITY_SAMPLE_TEX2DARRAY(_Patterns, sy).rgb * bn.y
+                  + UNITY_SAMPLE_TEX2DARRAY(_Patterns, sz).rgb * bn.z;
+            detail = UNITY_SAMPLE_TEX2DARRAY(_Details, sx) * bn.x
+                   + UNITY_SAMPLE_TEX2DARRAY(_Details, sy) * bn.y
+                   + UNITY_SAMPLE_TEX2DARRAY(_Details, sz) * bn.z;
+        }
+
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
             float3 wp = IN.worldPos;
@@ -120,20 +134,40 @@ Shader "Platuva/BiomeTerrain"
             float inv = 1.0 / max(total, 1e-4);
             albedo *= inv; nxy *= inv; smooth *= inv; emission *= inv; height *= inv;
 
-            // Steep ground uses triplanar rock
+            // Steep ground (hex borders, cones, the island's edge) keeps the texture of its own biome, projected
+            // from the sides so it does not stretch: the two strongest biomes there, by their weights
             float3 n = normalize(IN.geoNormal);
             float cliff = 1 - smoothstep(_CliffEnd, _CliffStart, n.y);
             if (cliff > 0.001)
             {
                 float3 bn = pow(abs(n), 4);
                 bn /= (bn.x + bn.y + bn.z);
-                float3 cx = UNITY_SAMPLE_TEX2DARRAY(_Patterns, float3(wp.zy * _PatternScale, _CliffLayer)).rgb;
-                float3 cy = UNITY_SAMPLE_TEX2DARRAY(_Patterns, float3(wp.xz * _PatternScale, _CliffLayer)).rgb;
-                float3 cz = UNITY_SAMPLE_TEX2DARRAY(_Patterns, float3(wp.xy * _PatternScale, _CliffLayer)).rgb;
-                float3 rock = cx * bn.x + cy * bn.y + cz * bn.z;
-                albedo = lerp(albedo, rock * 0.9, cliff);
-                smooth = lerp(smooth, 0.12, cliff);
-                emission *= 1 - cliff;
+
+                int a = 0, b = 0;
+                float wa = -1, wb = -1;
+                for (int k = 0; k < 6; k++)
+                {
+                    if (w[k] > wa) { b = a; wb = wa; a = k; wa = w[k]; }
+                    else if (w[k] > wb) { b = k; wb = w[k]; }
+                }
+
+                float3 wall;
+                float4 wallDetail;
+                Triplanar(a, wp, bn, wall, wallDetail);
+                // Continuous where the two swap: both halves weigh the same there
+                float share = wb > 0.001 ? wb / (wa + wb) : 0;
+                if (share > 0.001)
+                {
+                    float3 otherWall;
+                    float4 otherDetail;
+                    Triplanar(b, wp, bn, otherWall, otherDetail);
+                    wall = lerp(wall, otherWall, share);
+                    wallDetail = lerp(wallDetail, otherDetail, share);
+                }
+
+                albedo = lerp(albedo, wall * 0.92, cliff);
+                smooth = lerp(smooth, wallDetail.b, cliff);
+                emission = lerp(emission, wallDetail.a, cliff);
                 // The normal map is mapped from above
                 nxy *= 1 - cliff * 0.8;
             }

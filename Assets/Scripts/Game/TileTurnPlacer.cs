@@ -139,10 +139,11 @@ namespace Platuva.Game
             ghost.SetTint(Color.white, 0f);
             ghost.gameObject.SetActive(true);
             ghost.SetPose(board, origin, rotation, board.LevelFor(cells));
+            // Stay above the highest terrain under the ghost, like our own ghost (volcano cones poked through it)
             float rise = 0F;
             foreach (var cell in cells)
                 rise = Mathf.Max(rise, board.SurfaceY(cell) - board.LevelAt(cell) * board.TileHeight);
-            ghost.transform.localPosition += Vector3.up * ghostHover;
+            ghost.transform.localPosition += Vector3.up * (ghostHover + rise);
         }
         
         public void HideRemote()
@@ -183,7 +184,7 @@ namespace Platuva.Game
 
             bool overUi = blocked != null && blocked();
             // The camera has its own keys, the tile turns with R or RMB
-            if ((Input.GetKeyDown(KeyCode.R) && !Hud.InputBlocked) || (!overUi && Input.GetMouseButtonDown(1)))
+            if ((Input.GetKeyDown(KeyCode.R) && !Hud.InputBlocked && !Hud.Typing) || (!overUi && Input.GetMouseButtonDown(1)))
                 rotation = (rotation + 1) % 6;
 
             HasHover = false;

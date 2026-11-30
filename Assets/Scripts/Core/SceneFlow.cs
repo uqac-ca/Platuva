@@ -144,7 +144,7 @@ namespace Platuva.Core
             GUI.DrawTexture(box, Texture2D.whiteTexture);
             GUI.color = color;
             GUILayout.BeginArea(box, GUI.skin.box);
-            GUILayout.Label("<b>Disconnected</b>", Hud.Rich);
+            GUILayout.Label("<b>Déconnecté</b>", Hud.Rich);
             GUILayout.Space(8 * s);
             GUILayout.Label(messages.Peek(), Hud.Rich);
             GUILayout.FlexibleSpace();

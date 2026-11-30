@@ -92,6 +92,13 @@ namespace Platuva.Game
             return player >= 0 && player < order.Length ? lobby.NameOf(order[player]) : "?";
         }
 
+        // False once that player is gone from the room: known at once, the game log records it a bit later
+        public bool IsPresent(int player)
+        {
+            var order = lobby ? lobby.TurnOrder : Array.Empty<string>();
+            return player >= 0 && player < order.Length && lobby.IsPresent(order[player]);
+        }
+
         public void SubmitMove(string payload) => lobby.SubmitMove(payload);
         public void SetLive(string live) => lobby.SetLive(live);
         public int TurnSeconds => lobby ? lobby.TurnSeconds : 0;

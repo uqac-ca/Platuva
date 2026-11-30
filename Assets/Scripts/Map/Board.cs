@@ -18,8 +18,8 @@ namespace Platuva.Map
 
         [SerializeField] int radius = 10;
         [SerializeField] float hexSize = 1f;
-        [Tooltip("Must match the tile prefab hex height")]
-        [SerializeField] float tileHeight = 0.3f;
+        [Tooltip("Height of one level. Taller than the flat placeholder hexes (0.3) so levels read without the height map")]
+        [SerializeField] float tileHeight = 0.45f;
         [SerializeField] Material groundMaterial;
         [Tooltip("Width of the grid lines on the ground, 0 for none")]
         [SerializeField] float gridLineWidth = 0.03f;

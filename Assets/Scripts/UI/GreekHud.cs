@@ -111,6 +111,12 @@ namespace Platuva.UI
         Text heatText;
         RectTransform heatKey;
 
+        // Departure notice, under the clepsydra
+        CanvasGroup toast;
+        Text toastText;
+        float toastTime = 99f;
+        Multiplayer.LobbySession lobbySession;
+
         // Turn banner
         CanvasGroup banner;
         Image bannerRibbon;
@@ -226,7 +232,12 @@ namespace Platuva.UI
             BuildReserve();
             BuildHeatKey();
             BuildBanner();
+            BuildToast();
             BuildEnding();
+
+            // Online: told as soon as another player is gone from the room (closed the game, lost the connection)
+            lobbySession = Multiplayer.LobbySession.Instance;
+            if (lobbySession && game && !game.IsLocal) lobbySession.PlayerLeft += OnPlayerLeft;
         }
 
         void OnEnable() => Hud.CanvasHud = true;
@@ -506,7 +517,12 @@ namespace Platuva.UI
                 m.Counts[0].text = stock.Huts.ToString();
                 m.Counts[1].text = stock.Temples.ToString();
                 m.Counts[2].text = stock.Towers.ToString();
-                m.Dim.enabled = m.Out.enabled = stock.Eliminated;
+                // Gone from the room: greyed at once, the log makes it final (eliminated, buildings kept) a bit later
+                bool gone = game && (game.HasLeft(i) || (game.Session is LobbyTurnSession online && online.InGame && !online.IsPresent(i)));
+                if (gone) SetShieldColor(m.Field, Color.gray);
+                m.Dim.enabled = m.Out.enabled = stock.Eliminated || gone;
+                m.Dim.color = new Color(1f, 1f, 1f, gone ? 0.85f : 0.72f);
+                m.Out.text = gone ? "déconnecté" : "éliminé";
 
                 bool active = playing && i == turn;
                 float glow = active ? 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 2.4f) : 0f;
@@ -702,7 +718,8 @@ namespace Platuva.UI
             }
             phaseText.text = phase;
 
-            string alert = !string.IsNullOrEmpty(game.Problem) ? game.Problem
+            string alert = !game.IsLocal && lobbySession && lobbySession.Reconnecting ? "Connexion perdue, reconnexion..."
+                : !string.IsNullOrEmpty(game.Problem) ? game.Problem
                 : game.Current == GameLoop.Phase.Tile ? game.TileRefusal
                 : game.Current == GameLoop.Phase.Build && placer ? placer.Reason : null;
             alertText.text = alert ?? "";
@@ -923,7 +940,7 @@ namespace Platuva.UI
                               && game.CanCurrentPlayerUseReserve
                               && !Hud.InputBlocked;
             
-            if (CanPickNow && Input.GetKeyDown(KeyCode.C)) CycleTileWithC();
+            if (CanPickNow && Input.GetKeyDown(KeyCode.C) && !Hud.Typing) CycleTileWithC();
 
             var reserve = game.Reserve;
             int count = reserve.Count;
@@ -1038,6 +1055,34 @@ namespace Platuva.UI
             banner.transform.localScale = Vector3.one * (0.94f + 0.06f * Mathf.Min(1f, bannerTime / 0.3f));
         }
 
+        // ---------------------------------------------------------------- departure notice
+
+        void BuildToast()
+        {
+            var rect = Anchored("Toast", root, new Vector2(0.5f, 1f), new Vector2(0f, -366f), new Vector2(520f, 46f));
+            Paint(rect, "plaque_no_handles", Image.Type.Sliced);
+            toast = rect.gameObject.AddComponent<CanvasGroup>();
+            toast.blocksRaycasts = false;
+            toast.alpha = 0f;
+            toastText = Label("Text", rect, bodyBold, 18, Cinnabar, TextAnchor.MiddleCenter, 16, 4, 488, 38);
+        }
+
+        void OnPlayerLeft(string playerId, string name)
+        {
+            if (!game || game.Current == GameLoop.Phase.NotStarted) return;
+            toastText.text = $"{name} a quitté la partie";
+            toastTime = 0f;
+        }
+
+        void UpdateToast(float dt)
+        {
+            toastTime += dt;
+            const float hold = 4f, fade = 0.6f;
+            toast.alpha = toastTime < 0.25f ? toastTime / 0.25f
+                : toastTime < hold ? 1f
+                : Mathf.Max(0f, 1f - (toastTime - hold) / fade);
+        }
+
         // ---------------------------------------------------------------- end of the game
 
         void BuildEnding()
@@ -1105,17 +1150,23 @@ namespace Platuva.UI
             if (defeat)
             {
                 endTitle.text = "ΗΤΤΑ";
-                endSubtitle.text = $"Les dieux ont choisi {PlayerName(best)}";
+                endSubtitle.text = game.WonByForfeit
+                    ? $"{PlayerName(best)} l'emporte par forfait"
+                    : $"Les dieux ont choisi {PlayerName(best)}";
             }
             else if (me >= 0 && me == best)
             {
                 endTitle.text = "ΝΙΚΗ";
-                endSubtitle.text = "Les dieux t'ont choisi";
+                endSubtitle.text = game.WonByForfeit
+                    ? "Victoire par forfait : tes adversaires ont quitté la partie"
+                    : "Les dieux t'ont choisi";
             }
             else
             {
                 endTitle.text = hasWinner ? "ΝΙΚΗ" : "ΤΕΛΟΣ";
-                endSubtitle.text = hasWinner ? $"{PlayerName(game.Winner)} remporte la victoire" : "Plus aucune tuile";
+                endSubtitle.text = !hasWinner ? "Plus aucune tuile"
+                    : game.WonByForfeit ? $"{PlayerName(game.Winner)} l'emporte par forfait"
+                    : $"{PlayerName(game.Winner)} remporte la victoire";
             }
 
             int signature = game.Ranking.Count * 10 + game.Winner + 1;
@@ -1185,6 +1236,7 @@ namespace Platuva.UI
             UpdateReserve();
             UpdateHeatKey();
             UpdateBanner(dt);
+            UpdateToast(dt);
             UpdateEnding();
 
             shown.alpha = 1f;
@@ -1193,6 +1245,7 @@ namespace Platuva.UI
 
         void OnDestroy()
         {
+            if (lobbySession) lobbySession.PlayerLeft -= OnPlayerLeft;
             Hud.CanvasHud = false;
             preview.Dispose();
             foreach (var p in reservePreviews) p.Dispose();

@@ -21,8 +21,8 @@ namespace Platuva.Map
 
         void Update()
         {
-            // Not behind a menu (pause, options)
-            if (Input.GetKeyDown(toggleKey) && !Hud.InputBlocked) Tile.Heatmap = !Tile.Heatmap;
+            // Not while typing in the chat, nor behind a menu (pause, options)
+            if (Input.GetKeyDown(toggleKey) && !Hud.InputBlocked && !Hud.Typing) Tile.Heatmap = !Tile.Heatmap;
         }
 
         void OnDisable() => Tile.Heatmap = false;

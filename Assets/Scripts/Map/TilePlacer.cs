@@ -24,7 +24,7 @@ namespace Platuva.Map
 
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(1))
+            if ((Input.GetKeyDown(KeyCode.R) && !Platuva.Core.Hud.Typing) || Input.GetMouseButtonDown(1))
                 rotation = (rotation + 1) % 6;
 
             bool valid = board.TryGetHex(cam.ScreenPointToRay(Input.mousePosition), out var origin);

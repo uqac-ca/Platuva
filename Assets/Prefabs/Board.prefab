@@ -46,5 +46,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   radius: 10
   hexSize: 1
-  tileHeight: 0.3
+  tileHeight: 0.45
   groundMaterial: {fileID: 2100000, guid: a00c6a7d52f3d1e4f92357c615c97d63, type: 2}
+  gridLineWidth: 0.03
+  centerColor: {r: 0.93, g: 0.76, b: 0.28, a: 1}
+  islandMaterial: {fileID: 0}
+  seaLevel: -0.65
+  islandReach: 8
+  islandStep: 0.45
+  islandSeed: 7
