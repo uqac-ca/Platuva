@@ -115,7 +115,7 @@ namespace Platuva.UI
 
         void OnCatastrophe(CatastropheEvent e)
         {
-            if (!e.IsReplay) Show("Grondement", $"Éruption ! {Name(e.Player)} recouvre l'île au niveau {e.Level + 1}");
+            if (!e.IsReplay) Show("Grondement", $"Éruption ! {Name(e.Player)} recouvre l'île au niveau {e.Level}");
         }
 
         void OnHutsCrushed(HutsCrushedEvent e)
