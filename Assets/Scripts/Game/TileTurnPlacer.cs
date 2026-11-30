@@ -127,10 +127,11 @@ namespace Platuva.Game
             ghost.SetOutline(Color.white);
             ghost.gameObject.SetActive(true);
             ghost.SetPose(board, origin, rotation, board.LevelFor(cells));
+            // Stay above the highest terrain under the ghost, like our own ghost (volcano cones poked through it)
             float rise = 0F;
             foreach (var cell in cells)
                 rise = Mathf.Max(rise, board.SurfaceY(cell) - board.LevelAt(cell) * board.TileHeight);
-            ghost.transform.localPosition += Vector3.up * ghostHover;
+            ghost.transform.localPosition += Vector3.up * (ghostHover + rise);
         }
         
         public void HideRemote()
