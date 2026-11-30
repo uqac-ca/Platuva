@@ -40,7 +40,13 @@ namespace Platuva.Buildings
         public Color PlayerColor(int player)
         {
             if (player < 0 || player >= settlements.Stocks.Count) return UnityEngine.Color.gray;
-            return settlements.Stocks[player].Color switch
+            return ColorOf(settlements.Stocks[player].Color);
+        }
+
+        // The color of a seat, also used outside the Game scene (lobby chat)
+        public static Color ColorOf(Buildings.PlayerColor color)
+        {
+            return color switch
             {
                 Buildings.PlayerColor.Purple => new UnityEngine.Color(0.6f, 0.25f, 0.85f),
                 Buildings.PlayerColor.Orange => new UnityEngine.Color(1f, 0.5f, 0.05f),

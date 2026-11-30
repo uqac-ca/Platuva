@@ -18,7 +18,7 @@ namespace Platuva.Multiplayer
 
         void OnEnable() { shownAt = Time.unscaledTime; }
 
-        public bool IsPointerOverPanel => Hud.IsPointerOver(this) || LobbyHud.PointerOver;
+        public bool IsPointerOverPanel => Hud.IsPointerOver(this) || LobbyHud.PointerOver || ChatHud.PointerOver;
 
         void OnGUI()
         {

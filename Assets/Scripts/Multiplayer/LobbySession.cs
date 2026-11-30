@@ -120,6 +120,8 @@ namespace Platuva.Multiplayer
         void Awake()
         {
             Instance = this;
+            // The room chat follows this session from the same (persistent) object
+            if (!GetComponent<ChatService>()) gameObject.AddComponent<ChatService>();
         }
 
         async void Start()

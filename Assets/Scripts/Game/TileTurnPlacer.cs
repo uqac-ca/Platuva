@@ -171,7 +171,7 @@ namespace Platuva.Game
 
             bool overUi = blocked != null && blocked();
             // The camera has its own keys, the tile turns with R or RMB
-            if (Input.GetKeyDown(KeyCode.R) || (!overUi && Input.GetMouseButtonDown(1)))
+            if ((Input.GetKeyDown(KeyCode.R) && !Platuva.Core.Hud.Typing) || (!overUi && Input.GetMouseButtonDown(1)))
                 rotation = (rotation + 1) % 6;
 
             HasHover = false;

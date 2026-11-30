@@ -68,6 +68,16 @@ namespace Platuva.Core
             }
         }
 
+        // True while a text field has the keyboard (the chat): game shortcuts must not read the keys typed in it
+        public static bool Typing
+        {
+            get
+            {
+                var selected = EventSystem.current ? EventSystem.current.currentSelectedGameObject : null;
+                return selected && selected.TryGetComponent<UnityEngine.UI.InputField>(out var field) && field.isFocused;
+            }
+        }
+
         static Vector2 MouseGui => new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
 
         // A panel that stopped drawing (hidden, disabled) no longer blocks

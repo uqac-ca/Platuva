@@ -119,8 +119,9 @@ namespace Platuva.Buildings
         {
             if (!Active) return;
 
-            for (int i = 0; i < ActionCount; i++)
-                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
+            if (!Hud.Typing)
+                for (int i = 0; i < ActionCount; i++)
+                    if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
 
             var board = settlements.Board;
             HasHover = false;

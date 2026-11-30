@@ -21,7 +21,7 @@ namespace Platuva.Map
 
         void Update()
         {
-            if (Input.GetKeyDown(toggleKey)) Tile.Heatmap = !Tile.Heatmap;
+            if (Input.GetKeyDown(toggleKey) && !Hud.Typing) Tile.Heatmap = !Tile.Heatmap;
         }
 
         void OnDisable() => Tile.Heatmap = false;

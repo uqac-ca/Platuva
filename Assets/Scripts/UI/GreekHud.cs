@@ -894,7 +894,7 @@ namespace Platuva.UI
                               && game.Session != null && game.Session.IsMyTurn
                               && game.CanCurrentPlayerUseReserve;
             
-            if (CanPickNow && Input.GetKeyDown(KeyCode.C)) CycleTileWithC();
+            if (CanPickNow && Input.GetKeyDown(KeyCode.C) && !Hud.Typing) CycleTileWithC();
 
             var reserve = game.Reserve;
             int count = reserve.Count;

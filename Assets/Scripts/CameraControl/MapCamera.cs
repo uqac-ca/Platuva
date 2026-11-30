@@ -86,6 +86,7 @@ namespace Platuva.CameraControl
         // One press turns one step, starting from wherever the view is
         void HandleOrbit()
         {
+            if (Platuva.Core.Hud.Typing) return;   // keys typed in the chat
             int turn = (Input.GetKeyDown(KeyBindings.TurnRight) ? 1 : 0) - (Input.GetKeyDown(KeyBindings.TurnLeft) ? 1 : 0);
             if (turn != 0) Turn(turn);
         }
@@ -128,6 +129,7 @@ namespace Platuva.CameraControl
 
         // Explicit keys, the Horizontal axis does not follow the layout
         static float Axis(KeyCode positive, KeyCode positiveAlt, KeyCode negative, KeyCode negativeAlt) =>
+            Platuva.Core.Hud.Typing ? 0f :   // keys typed in the chat
             (Input.GetKey(positive) || Input.GetKey(positiveAlt) ? 1f : 0f) - (Input.GetKey(negative) || Input.GetKey(negativeAlt) ? 1f : 0f);
 
         void ApplyPose()
