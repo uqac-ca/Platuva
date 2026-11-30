@@ -1102,6 +1102,8 @@ GameObject:
   - component: {fileID: 244501448}
   - component: {fileID: 244501447}
   - component: {fileID: 244501446}
+  - component: {fileID: 244501452}
+  - component: {fileID: 244501453}
   m_Layer: 0
   m_Name: MenuPlatuva
   m_TagString: Untagged
@@ -1248,6 +1250,40 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0, y: 0}
+--- !u!114 &244501452
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 244501445}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37c76ecdda6afe846bdc5e58e280cde9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  intro: {fileID: 8300000, guid: 12d8631214df9f1419f131b440271ba1, type: 3}
+  boucle: {fileID: 8300000, guid: 9b0c218246332e64c833d2af922f8270, type: 3}
+  volume: 0.8
+  debutBoucle: 10
+  fondu: 1.2
+  scenesSilencieuses: Game
+--- !u!114 &244501453
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 244501445}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ad512ba347a31ec43a0bd58852fbffcc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  survol: {fileID: 8300000, guid: 962e29b045da43c44b48b807aa9e4157, type: 3}
+  clic: {fileID: 8300000, guid: 1cac8408af1fe8f43b30ca4bb7aed416, type: 3}
+  volumeSurvol: 0.12
+  volumeClic: 0.22
 --- !u!1 &251518326
 GameObject:
   m_ObjectHideFlags: 0
@@ -3033,7 +3069,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 40
+    m_MaxSize: 46
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -5407,7 +5443,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 40
+    m_MaxSize: 46
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -6388,7 +6424,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 40
+    m_MaxSize: 46
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
