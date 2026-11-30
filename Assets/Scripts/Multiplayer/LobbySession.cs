@@ -22,6 +22,8 @@ namespace Platuva.Multiplayer
 
         // Raised when we leave without asking: kicked, closed, host left or timeout
         public event Action<string> Removed;
+        // Another player is gone from the room (left, closed the game, lost the connection, kicked): id and name
+        public event Action<string, string> PlayerLeft;
 
         const string KeyState = "state";
         const string KeyOrder = "order";
@@ -36,6 +38,8 @@ namespace Platuva.Multiplayer
         // Turn timer: seconds per turn, and when the current turn ends (UTC unix milliseconds, written by the host)
         const string KeyTimer = "timer";
         const string KeyTurnEnd = "turnEnd";
+        // Move of the log for a player who left the game, after its seat: "2@left" (see Game.TurnMove)
+        const string LeftMove = "@left";
 
         const string StateRoom = "room";
         const string StateGame = "game";
@@ -72,6 +76,11 @@ namespace Platuva.Multiplayer
         string lastGameId;
         float nextPoll, nextAlive, nextPlayerAlive, nextHeartbeat, nextPlayerWrite, nextHostTick;
         int aliveCounter;
+        // Last answer from the Lobby service (request or event): without one for a while the connection is lost
+        float lastContact;
+        // Players of the room at the last update, and the names of everyone met in it (left players keep theirs)
+        readonly HashSet<string> present = new HashSet<string>();
+        readonly Dictionary<string, string> names = new Dictionary<string, string>();
         int pendingSeq = -1;
         // Our move waiting to be sent (client) or appended (host), "seq:payload"
         string pendingMove;
@@ -93,6 +102,10 @@ namespace Platuva.Multiplayer
         public int MaxPlayers => maxPlayers;
         // True while changes are pushed, false when only polling works
         public bool Realtime => eventsLive;
+        // No answer from the service for a while (or no network at all): shown while the requests keep trying.
+        // Past `timeout` without one, we give up and go back to the menu (the host has dropped us by then)
+        public bool Reconnecting => lobby != null &&
+            (Application.internetReachability == NetworkReachability.NotReachable || Time.unscaledTime - lastContact > eventPollInterval + 4f);
         public IReadOnlyList<Player> Players => lobby?.Players ?? (IReadOnlyList<Player>)Array.Empty<Player>();
         public string TurnPlayerId => Current == Phase.Game ? GetData(KeyTurn) : null;
         public int Seq => int.TryParse(GetData(KeySeq), out int seq) ? seq : 0;
@@ -160,13 +173,18 @@ namespace Platuva.Multiplayer
             {
                 Debug.LogException(e);
                 Current = Phase.Offline;
-                Status = "Sign in failed: " + e.Message;
+                Status = "Connexion impossible : " + e.Message;
             }
         }
 
         // One background request at a time, the most urgent first: our own data, then host work, then polling
         void Update()
         {
+            if (lobby != null && Time.unscaledTime - lastContact > timeout)
+            {
+                ReturnToMenu("Connexion au serveur perdue");
+                return;
+            }
             if (lobby == null || busy) return;
             float now = Time.unscaledTime;
 
@@ -344,7 +362,7 @@ namespace Platuva.Multiplayer
             if (lobby == null) return;
             string id = lobby.Id;
             bool host = IsHost;
-            ReturnToMenu(host ? "You closed the room" : "You left the room", notify: false);
+            ReturnToMenu(host ? "Tu as fermé la salle" : "Tu as quitté la salle", notify: false);
             await LeaveRequest(id, host);
         }
 
@@ -368,7 +386,7 @@ namespace Platuva.Multiplayer
             callbacks.LobbyChanged += changes => OnLobbyChanged(lobbyId, changes);
             callbacks.KickedFromLobby += () =>
             {
-                if (lobby?.Id == lobbyId) ReturnToMenu("You were removed from the room");
+                if (lobby?.Id == lobbyId) ReturnToMenu("Tu as été retiré de la salle");
             };
             callbacks.LobbyEventConnectionStateChanged += state =>
             {
@@ -392,9 +410,10 @@ namespace Platuva.Multiplayer
         void OnLobbyChanged(string lobbyId, ILobbyChanges changes)
         {
             if (lobby == null || lobby.Id != lobbyId) return;
+            // Only the host can delete the room: it left (closed the game, or the room)
             if (changes.LobbyDeleted)
             {
-                ReturnToMenu("The room was closed");
+                ReturnToMenu(HostGone);
                 return;
             }
 
@@ -459,7 +478,6 @@ namespace Platuva.Multiplayer
             }
 
             var data = new Dictionary<string, DataObject>();
-            bool unlock = false;
 
             if (Time.unscaledTime >= nextAlive)
             {
@@ -468,22 +486,24 @@ namespace Platuva.Multiplayer
             }
 
             string appended = null;
-            if (Current == Phase.Game && lobby.Players.Count <= 1)
-            {
-                // Everyone else left or timed out: nothing to play, back to the waiting room like EndGame()
-                data[KeyState] = Member(StateRoom);
-                data[KeyMoves] = Member(NoValue);
-                unlock = true;
-            }
-            else if (Current == Phase.Game)
+            if (Current == Phase.Game)
             {
                 string turn = GetData(KeyTurn);
                 var turnPlayer = lobby.Players.Find(p => p.Id == turn);
                 string prefix = MovePrefix;
+                // Players of the game gone from the room whose departure is not in the log yet
+                var gone = Departures();
                 if (turnPlayer == null)
                 {
-                    data[KeyTurn] = Member(NextTurn(turn));
-                    data[KeyTurnEnd] = Member(NextTurnEnd());
+                    // The player to play left: its turn ends now (no waiting for the timer), every client drops
+                    // the tile it had shown, marks it out, and the next player present plays
+                    int seat = Array.IndexOf(TurnOrder, turn);
+                    if (seat >= 0 && gone.Remove(seat)) AppendMove(data, seat + LeftMove);
+                    else
+                    {
+                        data[KeyTurn] = Member(NextTurn(turn));
+                        data[KeyTurnEnd] = Member(NextTurnEnd());
+                    }
                 }
                 else if (turn == PlayerId)
                 {
@@ -507,6 +527,11 @@ namespace Platuva.Multiplayer
                     int index = Array.IndexOf(TurnOrder, turn);
                     if (index >= 0) AppendMove(data, index + "@auto");
                 }
+
+                // Others who left go in the log after the move of the turn, so the player at work is not cut off.
+                // When nobody is left to play against, at once: the last one in the running wins by forfeit
+                if (gone.Count > 0 && (data.ContainsKey(KeyMoves) || lobby.Players.Count <= 1))
+                    foreach (int seat in gone) AppendLog(data, seat + LeftMove);
             }
             // Ours but for a turn that is gone, drop it
             if (pendingMove != null && appended == null && IsHost && !pendingMove.StartsWith(MovePrefix)) pendingMove = null;
@@ -514,7 +539,6 @@ namespace Platuva.Multiplayer
             if (data.Count > 0)
             {
                 var options = new UpdateLobbyOptions { Data = data };
-                if (unlock) options.IsLocked = false;
                 SetLobby(await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, options));
                 if (appended != null && pendingMove == appended) pendingMove = null;
             }
@@ -526,10 +550,30 @@ namespace Platuva.Multiplayer
             }
         }
 
+        // Seats of the game whose player is gone from the room, their departure not in the log yet
+        List<int> Departures()
+        {
+            var gone = new List<int>();
+            var order = TurnOrder;
+            for (int i = 0; i < order.Length; i++)
+                if (!lobby.Players.Exists(p => p.Id == order[i]) && !moves.Contains(i + LeftMove)) gone.Add(i);
+            return gone;
+        }
+
+        // Adds a move to the log being written (after the ones already added in this update), the turn stays
+        void AppendLog(Dictionary<string, DataObject> data, string payload)
+        {
+            var log = data.TryGetValue(KeyMoves, out var pending) && pending.Value != NoValue
+                ? new List<string>(pending.Value.Split(';'))
+                : new List<string>(moves);
+            log.Add(payload);
+            data[KeyMoves] = Member(string.Join(";", log));
+        }
+
+        // Adds the move of the turn and passes the turn on
         void AppendMove(Dictionary<string, DataObject> data, string payload)
         {
-            var log = new List<string>(moves) { payload };
-            data[KeyMoves] = Member(string.Join(";", log));
+            AppendLog(data, payload);
             data[KeySeq] = Member((Seq + 1).ToString());
             data[KeyTurn] = Member(NextTurn(GetData(KeyTurn)));
             // The timer starts again for the next player
@@ -552,6 +596,8 @@ namespace Platuva.Multiplayer
         {
             if (updated == null) return;
             if (lobby == null && !joined) return;
+            // An answer, even an old one: the connection works
+            lastContact = Time.unscaledTime;
             // A slow request can answer after a newer event, never go back in time
             if (!joined && updated != lobby && updated.Version < lobby.Version) return;
 
@@ -564,13 +610,15 @@ namespace Platuva.Multiplayer
                 pendingMove = null;
                 pendingLive = "";
                 liveDirty = hostDirty = false;
+                present.Clear();
+                names.Clear();
                 nextPoll = nextAlive = nextPlayerAlive = nextHeartbeat = Time.unscaledTime + pollInterval;
                 nextPlayerWrite = nextHostTick = 0f;
             }
 
             if (!lobby.Players.Exists(p => p.Id == PlayerId))
             {
-                ReturnToMenu("You were removed from the room");
+                ReturnToMenu("Tu as été retiré de la salle");
                 return;
             }
 
@@ -578,13 +626,15 @@ namespace Platuva.Multiplayer
             if (lobby.HostId != originalHostId)
             {
                 if (IsHost) _ = LeaveRequest(lobby.Id, true);
-                ReturnToMenu("The host left, room closed");
+                ReturnToMenu(HostGone);
                 return;
             }
 
             if (!IsHost && IsStale(HostAliveKey, GetData(KeyAlive)))
             {
-                ReturnToMenu("The host timed out");
+                ReturnToMenu(Current == Phase.Game
+                    ? "L'hôte ne répond plus, la partie est interrompue"
+                    : "L'hôte ne répond plus, la salle est fermée");
                 return;
             }
 
@@ -602,6 +652,24 @@ namespace Platuva.Multiplayer
             moves.Clear();
             string log = GetData(KeyMoves);
             if (!string.IsNullOrEmpty(log) && log != NoValue) moves.AddRange(log.Split(';'));
+
+            NoticeDepartures();
+        }
+
+        // Who is gone since the last update: told right away (HUD, chat), the game log records it through the host
+        void NoticeDepartures()
+        {
+            var gone = new List<string>();
+            foreach (var id in present)
+                if (!lobby.Players.Exists(p => p.Id == id)) gone.Add(id);
+            present.Clear();
+            foreach (var player in lobby.Players)
+            {
+                present.Add(player.Id);
+                names[player.Id] = NameOf(player);
+            }
+            foreach (var id in gone)
+                if (id != PlayerId) PlayerLeft?.Invoke(id, NameOf(id));
         }
 
         bool IsStale(string key, string value)
@@ -626,6 +694,7 @@ namespace Platuva.Multiplayer
             pendingMove = null;
             pendingLive = "";
             liveDirty = hostDirty = false;
+            present.Clear();
             Current = Phase.Menu;
             Status = reason;
             if (notify) Removed?.Invoke(reason);
@@ -668,21 +737,21 @@ namespace Platuva.Multiplayer
                     nextHostTick = Mathf.Max(nextHostTick, Time.unscaledTime + 2f);
                     return;
                 case LobbyExceptionReason.LobbyNotFound when lobby != null:
-                    ReturnToMenu("The room was closed");
+                    ReturnToMenu(HostGone);
                     return;
                 case LobbyExceptionReason.Forbidden when lobby != null:
                 case LobbyExceptionReason.PlayerNotFound when lobby != null:
-                    ReturnToMenu("You were removed from the room");
+                    ReturnToMenu("Tu as été retiré de la salle");
                     return;
                 case LobbyExceptionReason.LobbyNotFound:
                 case LobbyExceptionReason.InvalidJoinCode:
-                    Status = "No room with this code";
+                    Status = "Aucune salle avec ce code";
                     return;
                 case LobbyExceptionReason.LobbyFull:
-                    Status = "Room is full";
+                    Status = "La salle est pleine";
                     return;
                 case LobbyExceptionReason.LobbyLocked:
-                    Status = "Game already started";
+                    Status = "La partie a déjà commencé";
                     return;
                 default:
                     Debug.LogWarning($"Lobby error {e.Reason}: {e.Message}");
@@ -709,13 +778,23 @@ namespace Platuva.Multiplayer
         }
 
 
+        // Why we are back at the menu when the host is gone: told to everyone else in a message box
+        string HostGone => Current == Phase.Game
+            ? "L'hôte a quitté la partie, elle est interrompue"
+            : "L'hôte a fermé la salle";
+
         public string NameOf(Player player) => GetPlayerData(player, KeyName) ?? player.Id.Substring(0, 6);
 
+        // Also the players who left: the frieze and the chat still name them
         public string NameOf(string playerId)
         {
             var player = lobby?.Players.Find(p => p.Id == playerId);
-            return player != null ? NameOf(player) : "?";
+            if (player != null) return NameOf(player);
+            return playerId != null && names.TryGetValue(playerId, out var name) ? name : "?";
         }
+
+        // True while that player is still in the room
+        public bool IsPresent(string playerId) => lobby != null && lobby.Players.Exists(p => p.Id == playerId);
 
         string GetData(string key) =>
             lobby?.Data != null && lobby.Data.TryGetValue(key, out var obj) ? obj.Value : null;

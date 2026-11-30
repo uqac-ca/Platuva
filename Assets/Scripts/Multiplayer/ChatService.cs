@@ -51,11 +51,13 @@ namespace Platuva.Multiplayer
         {
             Instance = this;
             session = GetComponent<LobbySession>();
+            if (session) session.PlayerLeft += OnPlayerLeft;
         }
 
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (session) session.PlayerLeft -= OnPlayerLeft;
             if (hooked && VivoxService.Instance != null) VivoxService.Instance.ChannelMessageReceived -= OnMessage;
         }
 
@@ -156,6 +158,14 @@ namespace Platuva.Multiplayer
             string name = session ? session.NameOf(id) : "?";
             if (name == "?" && !string.IsNullOrEmpty(message.SenderDisplayName)) name = message.SenderDisplayName;
             Add(new Message { SenderId = id, Name = Clean(name, 24), Seat = SeatOf(id), Text = text });
+        }
+
+        // A line in the conversation when someone goes, the room and the game see it
+        void OnPlayerLeft(string playerId, string name)
+        {
+            if (joined == null) return;
+            string where = session.Current == LobbySession.Phase.Game ? "la partie" : "la salle";
+            Add(new Message { Text = $"{Clean(name, 24)} a quitté {where}", Seat = -1, System = true });
         }
 
         void Add(Message message)

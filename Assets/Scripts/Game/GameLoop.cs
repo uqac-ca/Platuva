@@ -104,6 +104,11 @@ namespace Platuva.Game
             return true;
         }
         public int Winner { get; private set; } = -1;
+        // Players who left the game ("p@left" in the log): out, their buildings stay on the island
+        readonly HashSet<int> left = new HashSet<int>();
+        public bool HasLeft(int player) => left.Contains(player);
+        // Won because everyone else left (the last player in the running), not by building
+        public bool WonByForfeit => Current == Phase.Over && Winner >= 0 && left.Count > 0 && !settlements.Stocks[Winner].HasWon;
         public List<int> Ranking { get; private set; } = new List<int>();
         // Why the game can't start, null when fine
         public string Problem { get; private set; }
@@ -273,6 +278,7 @@ namespace Platuva.Game
             ClearOverlay();
             applied = drawn = 0;
             Winner = -1;
+            left.Clear();
             selectedReserveIndex = -1;
             Ranking.Clear();
             Problem = null;
@@ -290,6 +296,7 @@ namespace Platuva.Game
             reserve = new TwoHexesReserve(biomes.terrains.Length, session.PlayerCount, TileDeck.SeedFrom(session.Seed));
             selectedReserveIndex = -1;
             applied = drawn = 0;
+            left.Clear();
             nextTurnAt = 0f;
             ClearOverlay();
             reserve?.ClearTemporaryHold();
@@ -324,7 +331,7 @@ namespace Platuva.Game
             {
                 // The tile shown ahead must be the one of the next move, else replay the log
                 string text = moves[applied];
-                bool same = TurnMove.TryParse(text, out var move) && !move.IsPass && move.Player == overlayPlayer
+                bool same = TurnMove.TryParse(text, out var move) && !move.IsPass && !move.IsLeft && !move.IsAuto && move.Player == overlayPlayer
                             && move.Origin.Equals(overlayOrigin) && move.Rotation == overlayRotation
                             && move.IsReserve == overlayIsReserve
                             && (!move.IsReserve || move.ReserveIndex == overlayIsReserveIndex)
@@ -370,6 +377,14 @@ namespace Platuva.Game
                 return;
             }
             if (move.IsPass) return;
+            if (move.IsLeft)
+            {
+                // Left the game: out for good, wherever the turn was. A tile it had shown is gone with the rebuild
+                // that brought this move (see Sync), and the turn has already moved on (the host passed it)
+                left.Add(move.Player);
+                if (!settlements.Stocks[move.Player].Eliminated) settlements.Eliminate(move.Player);
+                return;
+            }
             if (move.IsAuto)
             {
                 ApplyAutoMove(move);
