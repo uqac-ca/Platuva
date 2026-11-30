@@ -129,6 +129,13 @@ namespace Platuva.Game
         // Tutorial hooks: a scripted session and deck instead of the usual ones
         public System.Func<ITurnSession> SessionFactory;
         public System.Func<TileDeck> DeckFactory;
+        // Every game starts on a tile of three volcanoes in the middle of the table, laid by every client before
+        // the log is replayed: it is not in the deck nor in the log, so nothing has to be sent for it.
+        // Off for the tutorial, its script lays that tile itself as a setup move
+        [System.NonSerialized] public bool PlaceStartTile = true;
+        static readonly Hex StartOrigin = new Hex(0, 0);
+        // Terrain 0 is the volcano (BiomeSet), so this face is three volcanoes
+        static readonly TileDeck.Face StartFace = new TileDeck.Face(0, 0);
         public Board Board => board;
         public BiomeSet Biomes => biomes;
         public BuildingPlacer Builder => builder;
@@ -287,6 +294,9 @@ namespace Platuva.Game
             ClearOverlay();
             reserve?.ClearTemporaryHold();
             Current = Phase.Waiting;
+
+            // The board never starts empty: the first player builds the island against the start volcanoes
+            if (PlaceStartTile) PlaceTile(StartFace, StartOrigin, 0);
 
             isReplay = true;
 

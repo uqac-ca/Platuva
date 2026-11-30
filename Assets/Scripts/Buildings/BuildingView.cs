@@ -22,8 +22,11 @@ namespace Platuva.Buildings
         [Header("Models")]
         [Tooltip("Model of a hut, standing on y = 0 and centered. Cubes when empty")]
         [SerializeField] GameObject hutModel;
-        [Tooltip("Width of one hut on the tile, several share the hex")]
-        [SerializeField] float hutSize = 0.3f;
+        [Tooltip("Width of one hut on the tile, several share the hex. Keep it under the tower (0.5) and the temple (1.2)")]
+        [SerializeField] float hutSize = 0.45f;
+        // Radius of the ring of huts sharing a hex, in hut widths: 4 huts of 0.45, even turned diagonally,
+        // stay apart (0.64 between centers) and inside the hex (0.77 out of 0.87)
+        const float HutRing = 1f;
         [Tooltip("Model of a temple, standing on y = 0 and centered. Domed disc when empty")]
         [SerializeField] GameObject templeModel;
         [Tooltip("Width of a temple on the tile")]
@@ -105,22 +108,31 @@ namespace Platuva.Buildings
             shape.transform.SetParent(parent, false);
             shape.transform.localPosition = board.SurfacePoint(hex) + Vector3.up * lift;
 
+            // Not all facing the same way: a turn picked from the hex, so the same building always faces
+            // the same way (the view is rebuilt on every change) and on every client.
+            // Temples and towers turn by sixths and stay square to the hex sides, the small huts turn freely
+            shape.transform.localRotation = Quaternion.Euler(0f, type == BuildingType.Hut ? 0f : Noise(hex, 0) % 6 * 60f, 0f);
+
             switch (type)
             {
                 case BuildingType.Hut:
+                    // The ring grows with the huts so neighbors don't overlap, and turns with the hex
+                    float ring = hutSize * HutRing;
+                    float ringTurn = Noise(hex, 1) % 360 * Mathf.Deg2Rad;
                     for (int i = 0; i < count; i++)
                     {
                         // Several huts share the hex in a small ring
-                        float angle = i * Mathf.PI * 2f / count;
-                        var offset = count == 1 ? Vector3.zero : new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.28f;
-                        if (hutModel) Model(shape.transform, hutModel, offset, hutSize);
-                        else Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.2f, 0.18f, 0.2f));
+                        float angle = ringTurn + i * Mathf.PI * 2f / count;
+                        var offset = count == 1 ? Vector3.zero : new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * ring;
+                        var yaw = Quaternion.Euler(0f, Noise(hex, 2 + i) % 360, 0f);
+                        if (hutModel) Model(shape.transform, hutModel, offset, hutSize, yaw);
+                        else Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.2f, 0.18f, 0.2f) * (hutSize / 0.3f), yaw);
                     }
                     break;
                 case BuildingType.Temple:
                     if (templeModel)
                     {
-                        Model(shape.transform, templeModel, Vector3.zero, templeSize);
+                        Model(shape.transform, templeModel, Vector3.zero, templeSize, Quaternion.identity);
                         break;
                     }
                     Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.6f, 0.1f, 0.6f));
@@ -129,7 +141,7 @@ namespace Platuva.Buildings
                 case BuildingType.Tower:
                     if (towerModel)
                     {
-                        Model(shape.transform, towerModel, Vector3.zero, towerSize);
+                        Model(shape.transform, towerModel, Vector3.zero, towerSize, Quaternion.identity);
                         break;
                     }
                     Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.26f, 0.8f, 0.26f));
@@ -167,25 +179,39 @@ namespace Platuva.Buildings
             }
         }
 
+        // Stable pseudo random number for a hex and a salt, the same on every machine and every rebuild
+        static int Noise(Hex hex, int salt)
+        {
+            unchecked
+            {
+                uint h = (uint)hex.Q * 73856093u ^ (uint)hex.R * 19349663u ^ (uint)salt * 83492791u;
+                h ^= h >> 13;
+                h *= 0x5bd1e995u;
+                h ^= h >> 15;
+                return (int)(h & 0x7fffffff);
+            }
+        }
+
         // The model is 1 unit wide with its base at the origin
-        static void Model(Transform parent, GameObject model, Vector3 bottom, float width)
+        static void Model(Transform parent, GameObject model, Vector3 bottom, float width, Quaternion rotation)
         {
             var instance = Instantiate(model, parent);
             instance.name = model.name;
             instance.transform.localPosition = bottom;
-            instance.transform.localRotation = Quaternion.identity;
+            instance.transform.localRotation = rotation;
             instance.transform.localScale = Vector3.one * width;
             foreach (var collider in instance.GetComponentsInChildren<Collider>())
                 Destroy(collider);
         }
 
         // Size is the real size of the part, bottom is where it stands
-        static void Part(Transform parent, PrimitiveType type, Vector3 bottom, Vector3 size)
+        static void Part(Transform parent, PrimitiveType type, Vector3 bottom, Vector3 size, Quaternion rotation = default)
         {
             var part = GameObject.CreatePrimitive(type);
             Destroy(part.GetComponent<Collider>());
             part.transform.SetParent(parent, false);
             part.transform.localPosition = bottom + Vector3.up * (size.y * 0.5f);
+            if (rotation != default) part.transform.localRotation = rotation;
             // Unity cylinders are 2 units tall
             part.transform.localScale = type == PrimitiveType.Cylinder ? new Vector3(size.x, size.y * 0.5f, size.z) : size;
         }

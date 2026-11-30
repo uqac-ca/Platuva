@@ -350,6 +350,7 @@ MonoBehaviour:
   biomes: {fileID: 11400000, guid: 6ab04d5163cc16c42b2071c88ce4c56e, type: 2}
   settlements: {fileID: 1771135944}
   builder: {fileID: 1771135942}
+  ghostMaterial: {fileID: 0}
   tiles: {fileID: 1869094310}
   players: 4
   tileCount: 30
@@ -386,14 +387,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   settlements: {fileID: 1771135944}
-  playerColors:
-  - {r: 0.6, g: 0.25, b: 0.85, a: 1}
-  - {r: 1, g: 0.5, b: 0.05, a: 1}
-  - {r: 0.95, g: 0.95, b: 0.95, a: 1}
-  - {r: 0.12, g: 0.12, b: 0.14, a: 1}
   lift: 0.02
   hutModel: {fileID: 919132149155446097, guid: 31f6e2f390ee4c22bf730279dd88befb, type: 3}
-  hutSize: 0.3
+  hutSize: 0.45
   templeModel: {fileID: 919132149155446097, guid: 19fe5b005d5149f6b604c3ad1406d4fe, type: 3}
   templeSize: 1.2
   towerModel: {fileID: 919132149155446097, guid: f78d6bad24b840f29c9505cb5fc302d6, type: 3}
@@ -412,7 +408,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   board: {fileID: 1465925007}
   biomes: {fileID: 11400000, guid: 6ab04d5163cc16c42b2071c88ce4c56e, type: 2}
-  extendThroughTerrain: 1
 --- !u!4 &1771135945
 Transform:
   m_ObjectHideFlags: 0

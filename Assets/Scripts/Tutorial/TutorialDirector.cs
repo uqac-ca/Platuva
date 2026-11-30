@@ -55,6 +55,8 @@ namespace Platuva.Tutorial
             director.session = new TutorialSession { Validate = director.Accept };
             game.SessionFactory = () => director.session;
             game.DeckFactory = director.CreateDeck;
+            // Its script lays the three start volcanoes as its first (setup) move
+            game.PlaceStartTile = false;
             return director;
         }
 
