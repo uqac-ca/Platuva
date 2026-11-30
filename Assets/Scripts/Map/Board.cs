@@ -155,12 +155,12 @@ namespace Platuva.Map
 
         public void Place(Tile tile, Hex origin, int rotation)
         {
-            var placed = Tile.Cells(origin, rotation);
+            var placed = Tile.Cells(origin, rotation,tile.CellCount);
             int level = LevelFor(placed);
 
             tile.transform.SetParent(transform, false);
             tile.SetPose(this, origin, rotation, level);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < tile.CellCount; i++)
             {
                 if (cells.TryGetValue(placed[i], out var below)) Covered?.Invoke(below.Renderer);
                 cells[placed[i]] = new Cell

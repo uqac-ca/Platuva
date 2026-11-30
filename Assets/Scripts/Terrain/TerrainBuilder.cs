@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using Platuva.Core;
 using Platuva.Map;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Platuva.Terrain
 {
@@ -53,6 +55,14 @@ namespace Platuva.Terrain
         [Tooltip("Reach of the texture blend, in hex sizes")]
         [SerializeField] float textureBlend = 1.05f;
 
+        [Header("Tile borders")]
+        [Tooltip("Line along the edges of each tile on the height map (Tab), so the shape of every tile stays readable (option Contours des tuiles)")]
+        [SerializeField] Color borderColor = new Color(0.03f, 0.02f, 0.02f, 0.95f);
+        [Tooltip("Width of the line on each side of a tile edge, in hex sizes")]
+        [SerializeField] float borderWidth = 0.06f;
+        [Tooltip("Height of the line over the ground, against z-fighting")]
+        [SerializeField] float borderLift = 0.02f;
+
         class WaterEntry
         {
             public MeshRenderer owner, renderer;
@@ -62,6 +72,13 @@ namespace Platuva.Terrain
         readonly Dictionary<Hex, (MeshRenderer renderer, Mesh mesh)> built = new Dictionary<Hex, (MeshRenderer, Mesh)>();
         readonly Dictionary<Hex, WaterEntry> waters = new Dictionary<Hex, WaterEntry>();
         readonly HashSet<Hex> dirty = new HashSet<Hex>();
+        // Tile border of each cell, a child of the cell mesh
+        readonly Dictionary<Hex, (MeshRenderer renderer, Mesh mesh)> borders = new Dictionary<Hex, (MeshRenderer, Mesh)>();
+        readonly List<Vector3> borderVerts = new List<Vector3>();
+        readonly List<int> borderTris = new List<int>();
+        Material borderMaterial;
+        // Borders shown right now: only on the height map (Tab), when the option is on
+        bool bordersShown;
         Material material;
         Vector2 noiseOffset;
         int seed;
@@ -97,6 +114,8 @@ namespace Platuva.Terrain
             material = new Material(terrainMaterial);
             material.SetTexture(PatternsId, BuildArray(b => b.pattern, false));
             material.SetTexture(DetailsId, BuildArray(b => b.detail ? b.detail : b.pattern, true));
+            // Unlit and transparent, always included in builds
+            borderMaterial = new Material(Shader.Find("Sprites/Default")) { name = "TileBorder", color = borderColor };
             Reseed(Random.Range(0, 100000));
         }
 
@@ -106,6 +125,7 @@ namespace Platuva.Terrain
             board.SurfaceHeight = HeightAtCenter;
             board.Covered += OnCovered;
             board.Cleared += OnCleared;
+            GameSettings.Changed += ShowBorders;
         }
 
         void OnDisable()
@@ -114,6 +134,7 @@ namespace Platuva.Terrain
             if (board.SurfaceHeight == (System.Func<Hex, float>)HeightAtCenter) board.SurfaceHeight = null;
             board.Covered -= OnCovered;
             board.Cleared -= OnCleared;
+            GameSettings.Changed -= ShowBorders;
         }
 
         // Ground height at the middle of a cell, the water surface on water
@@ -150,13 +171,17 @@ namespace Platuva.Terrain
             foreach (var entry in built.Values) Destroy(entry.mesh);
             foreach (var water in waters.Values)
                 if (water.mesh) Destroy(water.mesh);
+            foreach (var border in borders.Values)
+                if (border.mesh) Destroy(border.mesh);
             built.Clear();
             waters.Clear();
+            borders.Clear();
             dirty.Clear();
         }
 
         void LateUpdate()
         {
+            if (BordersVisible != bordersShown) ShowBorders();
             if (dirty.Count == 0) return;
 
             foreach (var hex in dirty)
@@ -198,6 +223,89 @@ namespace Platuva.Terrain
             Prepare(hex, cell);
             Fill(entry.mesh, entry.renderer.transform);
             BuildWater(hex, entry.renderer);
+            BuildBorder(hex, cell, entry.renderer);
+        }
+
+        // ---------------------------------------------------------------- tile borders
+
+        // Shown on the height map only (Tab).
+        // A ribbon on the ground along the edges of the cell that are edges of its tile: towards the sea,
+        // an empty cell or a hex of another tile. The cell on the other side draws its half, so the line is centred.
+        // Rebuilt with the cell, so it follows the ground when the neighbours change
+        void BuildBorder(Hex hex, Board.Cell cell, MeshRenderer owner)
+        {
+            if (!borders.TryGetValue(hex, out var border) || !border.renderer || border.renderer.transform.parent != owner.transform)
+            {
+                if (border.mesh) Destroy(border.mesh);
+                var go = new GameObject("TileBorder");
+                go.transform.SetParent(owner.transform, false);
+                var mesh = new Mesh { name = "TileBorder" };
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = borderMaterial;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                border = (renderer, mesh);
+                borders[hex] = border;
+            }
+            border.renderer.enabled = BordersVisible;
+
+            borderVerts.Clear();
+            borderTris.Clear();
+            var toLocal = border.renderer.transform.worldToLocalMatrix * board.transform.localToWorldMatrix;
+            int n = resolution;
+            // Scale towards the centre that moves an edge inwards by the line width
+            float inset = 1f - borderWidth / Sqrt3Half;
+
+            for (int side = 0; side < 6; side++)
+            {
+                // Same neighbour numbering as the skirt in Fill
+                var neighbor = hex + Hex.Directions[(5 - side) % 6];
+                if (board.TryGetCell(neighbor, out var other) && other.TileIndex == cell.TileIndex) continue;
+
+                Vector3 a = HexMesh.Corner(board.HexSize, side);
+                Vector3 b = HexMesh.Corner(board.HexSize, side + 1);
+                int start = borderVerts.Count;
+                for (int s = 0; s <= n; s++)
+                {
+                    var edge = Vector3.Lerp(a, b, (float)s / n);
+                    AddBorderVertex(coreCenter + edge, toLocal);
+                    AddBorderVertex(coreCenter + edge * inset, toLocal);
+                }
+                for (int s = 0; s < n; s++)
+                {
+                    int top = start + s * 2;
+                    borderTris.Add(top);
+                    borderTris.Add(top + 2);
+                    borderTris.Add(top + 3);
+                    borderTris.Add(top);
+                    borderTris.Add(top + 3);
+                    borderTris.Add(top + 1);
+                }
+            }
+
+            border.mesh.Clear();
+            border.mesh.SetVertices(borderVerts);
+            border.mesh.SetTriangles(borderTris, 0);
+            border.mesh.RecalculateBounds();
+        }
+
+        // On the ground, or on the water surface where a lake covers it
+        void AddBorderVertex(Vector3 p, Matrix4x4 toLocal)
+        {
+            float height = Height(p);
+            if (Lake(p, out float surface) > 0.05f) height = Mathf.Max(height, surface);
+            p.y = height + borderLift;
+            borderVerts.Add(toLocal.MultiplyPoint3x4(p));
+        }
+
+        static bool BordersVisible => Tile.Heatmap && GameSettings.TileBorders;
+
+        void ShowBorders()
+        {
+            bordersShown = BordersVisible;
+            foreach (var border in borders.Values)
+                if (border.renderer) border.renderer.enabled = bordersShown;
         }
 
         void Prepare(Hex hex, Board.Cell cell)

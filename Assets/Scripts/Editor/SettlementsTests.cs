@@ -216,7 +216,7 @@ namespace Platuva.Editor
             settlements.Apply(0, Move(BuildingType.Hut, 1, 0));
             // Any tile touching (1,0) covers the whole village
             Assert.IsFalse(settlements.CanCover(Tile.Cells(new Hex(1, 0), 0), out string reason));
-            Assert.AreEqual("Can't cover a village of a single hut", reason);
+            Assert.AreEqual("Impossible de recouvrir un village d'une seule hutte", reason);
             Assert.IsTrue(settlements.CanCover(Tile.Cells(new Hex(2, 0), 0)), "tile next to the hut");
         }
 

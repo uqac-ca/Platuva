@@ -22,8 +22,10 @@ namespace Platuva.Buildings
         [Header("Models")]
         [Tooltip("Model of a hut, standing on y = 0 and centered. Cubes when empty")]
         [SerializeField] GameObject hutModel;
-        [Tooltip("Width of one hut on the tile, several share the hex")]
-        [SerializeField] float hutSize = 0.3f;
+        [Tooltip("Width of a hut alone on its hex. When several share the hex, each is this width divided by the square root of their number")]
+        [SerializeField] float singleHutSize = 0.55f;
+        [Tooltip("Each hut is turned at random around its vertical axis, up to this many degrees either way")]
+        [SerializeField] float hutSpin = 180f;
         [Tooltip("Model of a temple, standing on y = 0 and centered. Domed disc when empty")]
         [SerializeField] GameObject templeModel;
         [Tooltip("Width of a temple on the tile")]
@@ -102,15 +104,26 @@ namespace Platuva.Buildings
             switch (type)
             {
                 case BuildingType.Hut:
+                {
+                    // The more huts share the hex, the smaller they are: one alone is big
+                    float size = singleHutSize / Mathf.Sqrt(Mathf.Max(1, count));
+                    // Ring wide enough for neighbours not to overlap
+                    float ring = count == 1 ? 0f : size * 0.55f / Mathf.Sin(Mathf.PI / count);
+                    // Same hex, same draw: the huts keep their turn when the view is rebuilt, on every machine
+                    var random = new System.Random(hex.GetHashCode());
+                    float start = (float)random.NextDouble() * Mathf.PI * 2f;
                     for (int i = 0; i < count; i++)
                     {
-                        // Several huts share the hex in a small ring
-                        float angle = i * Mathf.PI * 2f / count;
-                        var offset = count == 1 ? Vector3.zero : new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.28f;
-                        if (hutModel) Model(shape.transform, hutModel, offset, hutSize);
-                        else Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.2f, 0.18f, 0.2f));
+                        float angle = start + i * Mathf.PI * 2f / count;
+                        var offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * ring;
+                        float spin = ((float)random.NextDouble() * 2f - 1f) * hutSpin;
+                        var hut = hutModel
+                            ? Model(shape.transform, hutModel, offset, size)
+                            : Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.66f, 0.6f, 0.66f) * size);
+                        hut.transform.localRotation = Quaternion.Euler(0f, spin, 0f) * hut.transform.localRotation;
                     }
                     break;
+                }
                 case BuildingType.Temple:
                     if (templeModel)
                     {
@@ -162,7 +175,7 @@ namespace Platuva.Buildings
         }
 
         // The model is 1 unit wide with its base at the origin
-        static void Model(Transform parent, GameObject model, Vector3 bottom, float width)
+        static GameObject Model(Transform parent, GameObject model, Vector3 bottom, float width)
         {
             var instance = Instantiate(model, parent);
             instance.name = model.name;
@@ -171,10 +184,11 @@ namespace Platuva.Buildings
             instance.transform.localScale = Vector3.one * width;
             foreach (var collider in instance.GetComponentsInChildren<Collider>())
                 Destroy(collider);
+            return instance;
         }
 
         // Size is the real size of the part, bottom is where it stands
-        static void Part(Transform parent, PrimitiveType type, Vector3 bottom, Vector3 size)
+        static GameObject Part(Transform parent, PrimitiveType type, Vector3 bottom, Vector3 size)
         {
             var part = GameObject.CreatePrimitive(type);
             Destroy(part.GetComponent<Collider>());
@@ -182,6 +196,7 @@ namespace Platuva.Buildings
             part.transform.localPosition = bottom + Vector3.up * (size.y * 0.5f);
             // Unity cylinders are 2 units tall
             part.transform.localScale = type == PrimitiveType.Cylinder ? new Vector3(size.x, size.y * 0.5f, size.z) : size;
+            return part;
         }
     }
     

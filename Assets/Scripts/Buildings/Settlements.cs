@@ -105,14 +105,14 @@ namespace Platuva.Buildings
                 if (!buildings.TryGetValue(hex, out var building)) continue;
                 if (building.Type != BuildingType.Hut)
                 {
-                    reason = $"Can't cover a {building.Type.ToString().ToLower()}";
+                    reason = building.Type == BuildingType.Temple ? "Impossible de recouvrir un temple" : "Impossible de recouvrir une tour";
                     return false;
                 }
 
                 var village = SettlementAt(hex);
                 if (covered.IsSupersetOf(village))
                 {
-                    reason = village.Count == 1 ? "Can't cover a village of a single hut" : "Can't cover a whole village";
+                    reason = village.Count == 1 ? "Impossible de recouvrir un village d'une seule hutte" : "Impossible de recouvrir un village entier";
                     return false;
                 }
             }
@@ -199,41 +199,110 @@ namespace Platuva.Buildings
         }
 
         // Hexes that receive a building, false when the move breaks a rule
-        public bool TryResolve(int player, BuildMove move, out List<Hex> targets)
+        public bool TryResolve(int player, BuildMove move, out List<Hex> targets) => TryResolve(player, move, out targets, out _);
+
+        // Same, with the rule that refuses the move, in words for the player (null when it is allowed)
+        public bool TryResolve(int player, BuildMove move, out List<Hex> targets, out string reason)
         {
             targets = new List<Hex>();
-            if (player < 0 || player >= stocks.Count) return false;
+            reason = null;
+            if (player < 0 || player >= stocks.Count)
+            {
+                reason = "Personne ne joue ce tour";
+                return false;
+            }
 
             var stock = stocks[player];
             var hex = move.Hex;
-            if (stock.Eliminated || stock.Left(move.Type) == 0 || !IsFree(hex)) return false;
+            if (stock.Eliminated)
+            {
+                reason = "Tu es éliminé de la partie";
+                return false;
+            }
+            if (stock.Left(move.Type) == 0)
+            {
+                reason = move.Type switch
+                {
+                    BuildingType.Hut => "Plus aucune hutte en réserve",
+                    BuildingType.Temple => "Plus aucun temple en réserve",
+                    _ => "Plus aucune tour en réserve",
+                };
+                return false;
+            }
+            if (!board.TryGetCell(hex, out var cell))
+            {
+                reason = "Il n'y a pas de terrain ici";
+                return false;
+            }
+            if (cell.Biome == biomes.volcano)
+            {
+                reason = "On ne bâtit pas sur un volcan";
+                return false;
+            }
+            if (buildings.TryGetValue(hex, out var there))
+            {
+                reason = there.Owner == player ? "Tu as déjà bâti sur cet hexagone" : "Cet hexagone est déjà occupé";
+                return false;
+            }
 
+            int level = board.LevelAt(hex);
             switch (move.Type)
             {
                 case BuildingType.Hut when !move.Expand:
                     // A single hut on level 1, anywhere: a new village, or joined to the villages it touches
-                    if (board.LevelAt(hex) != 1) return false;
+                    if (level != 1)
+                    {
+                        reason = $"Une nouvelle hutte se pose au niveau 1 (ici niveau {level})";
+                        return false;
+                    }
                     break;
 
                 case BuildingType.Hut:
+                {
                     // Expansion of a village touching the hex over the terrain of the hex,
                     // the first village that can afford it when the hex touches several
-                    foreach (var settlement in AdjacentSettlements(player, hex))
+                    var near = AdjacentSettlements(player, hex);
+                    if (near.Count == 0)
                     {
-                        var area = ExtensionTargets(settlement, board.Cells[hex].Biome);
-                        if (HutCost(area) > stock.Huts) continue;
+                        reason = "Aucun de tes villages ne touche cet hexagone";
+                        return false;
+                    }
+                    int cheapest = int.MaxValue;
+                    foreach (var settlement in near)
+                    {
+                        var area = ExtensionTargets(settlement, cell.Biome);
+                        int cost = HutCost(area);
+                        if (cost > stock.Huts)
+                        {
+                            cheapest = Mathf.Min(cheapest, cost);
+                            continue;
+                        }
                         targets = area;
                         return true;
                     }
+                    reason = $"Pas assez de huttes pour agrandir ce village : il en faut {cheapest}, il t'en reste {stock.Huts}";
                     return false;
+                }
 
                 case BuildingType.Temple:
-                    if (!AdjacentSettlements(player, hex).Exists(s => s.Count >= 3 && !Has(s, BuildingType.Temple))) return false;
+                {
+                    var near = AdjacentSettlements(player, hex);
+                    if (near.Count == 0) reason = "Le temple doit toucher un de tes villages";
+                    else if (!near.Exists(s => s.Count >= 3)) reason = "Espace insuffisant pour un temple : il faut un village d'au moins 3 hexagones";
+                    else if (!near.Exists(s => s.Count >= 3 && !Has(s, BuildingType.Temple))) reason = "Ce village a déjà un temple";
+                    if (reason != null) return false;
                     break;
+                }
 
                 case BuildingType.Tower:
-                    if (board.LevelAt(hex) < 3 || !AdjacentSettlements(player, hex).Exists(s => !Has(s, BuildingType.Tower))) return false;
+                {
+                    var near = AdjacentSettlements(player, hex);
+                    if (level < 3) reason = $"Niveau insuffisant pour une tour : niveau 3 ou plus (ici niveau {level})";
+                    else if (near.Count == 0) reason = "La tour doit toucher un de tes villages";
+                    else if (!near.Exists(s => !Has(s, BuildingType.Tower))) reason = "Ce village a déjà une tour";
+                    if (reason != null) return false;
                     break;
+                }
             }
 
             targets.Add(hex);

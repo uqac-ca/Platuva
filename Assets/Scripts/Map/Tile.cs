@@ -41,10 +41,15 @@ namespace Platuva.Map
 
         MeshRenderer[] outlines;
         MeshFilter[] outlineFilters;
+        Biome[] biomes;
         float outlineRadius;
         int outlineRotation = -1;
         Color outlineColor = DefaultOutline;
         float alpha = 1f;
+        Color tint = Color.white;
+        float tintAmount;
+        bool dashedOutline;
+        float outlineScale = 1f;
 
         public static bool Heatmap
         {
@@ -75,22 +80,38 @@ namespace Platuva.Map
         }
 
         public MeshRenderer[] Hexes => hexes;
-        public Biome[] Biomes { get; } = new Biome[3];
+        public int CellCount => hexes != null ? hexes.Length : 0; 
+        public Biome[] Biomes => biomes ??= new Biome[Mathf.Max(0, CellCount)];
         // Level the tile stands on, 0 on the ground
         public int Level { get; private set; }
 
-        public static Hex[] Cells(Hex origin, int rotation) => new[]
+        public static Hex[] Cells(Hex origin, int rotation, int cellCount = 3)
         {
-            origin,
-            origin + Hex.Directions[rotation % 6],
-            origin + Hex.Directions[(rotation + 1) % 6]
-        };
+            int rot = ((rotation % 6) + 6) % 6;
+            
+            if (cellCount == 2)
+                return new[] { origin, origin + Hex.Directions[rot] };
+            
+            return new[]
+            {
+                origin,
+                origin + Hex.Directions[rot],
+                origin + Hex.Directions[(rot + 1) % 6]
+            };
+        }
 
         // Edges of hex 0, 1 or 2 shared with the rest of the tile, one bit per edge (see HexMesh.Ring)
         // Hex 1 lies in direction rotation, hex 2 in rotation + 1
-        public static int SharedEdges(int hex, int rotation)
+        public static int SharedEdges(int hex, int rotation, int cellCount = 3)
         {
-            int r = (rotation % 6 + 6) % 6;
+            int r = ((rotation % 6) + 6) % 6;
+
+            if (cellCount == 2)
+            {
+                int dir = hex == 0 ? r : (r + 3) % 6;
+                return 1 << (5 - dir % 6);
+            }
+            
             int a, b;
             if (hex == 0) { a = r; b = r + 1; }
             else if (hex == 1) { a = r + 3; b = r + 2; }
@@ -108,7 +129,24 @@ namespace Platuva.Map
             return mesh;
         }
 
-        void Awake() => CreateOutlines();
+        static readonly Dictionary<(float radius, float width, int skip), Mesh> dashedMeshes =
+            new Dictionary<(float, float, int), Mesh>();
+
+        // Cached dashed outline (accessibility patterns: a refused pose)
+        public static Mesh DashedOutlineMesh(float radius, float width, int skipEdges)
+        {
+            var key = (radius, width, skipEdges);
+            if (!dashedMeshes.TryGetValue(key, out var mesh) || !mesh)
+                dashedMeshes[key] = mesh = HexMesh.DashedRing(radius, width, skipEdges);
+            return mesh;
+        }
+
+        void Awake()
+        {
+            if (biomes == null || biomes.Length != CellCount)
+                biomes = new Biome[Mathf.Max(0, CellCount)];
+            CreateOutlines();
+        }
 
         void OnEnable()
         {
@@ -124,7 +162,7 @@ namespace Platuva.Map
             if (outlines != null) return;
             outlines = new MeshRenderer[hexes.Length];
             outlineFilters = new MeshFilter[hexes.Length];
-            for (int i = 0; i < hexes.Length; i++)
+            for (int i = 0; i < CellCount; i++)
             {
                 var hex = hexes[i];
                 var filter = hex ? hex.GetComponent<MeshFilter>() : null;
@@ -150,14 +188,16 @@ namespace Platuva.Map
         public void Randomize(BiomeSet set)
         {
             Biomes[0] = set.volcano;
-            Biomes[1] = set.RandomTerrain();
-            Biomes[2] = set.RandomTerrain();
+            for (int i = 1; i < CellCount; i++) 
+                Biomes[i] = set.RandomTerrain();
             ApplyColors();
         }
 
         public void CopyBiomes(Tile other)
         {
-            other.Biomes.CopyTo(Biomes, 0);
+            int count = Mathf.Min(Biomes.Length, other.Biomes.Length);
+            for (int i = 0; i < count; i++)
+                Biomes[i] = other.Biomes[i];
             ApplyColors();
         }
 
@@ -165,7 +205,15 @@ namespace Platuva.Map
         {
             Biomes[0] = volcano;
             Biomes[1] = a;
-            Biomes[2] = b;
+            if (Biomes.Length > 2) Biomes[2] = b;
+            ApplyColors();
+        }
+        public void SetBiomes(params Biome[] selected)
+        {
+            if (selected == null) return;
+            int count = Mathf.Min(Biomes.Length, selected.Length);
+            for (int i = 0; i < count; i++)
+                Biomes[i] = selected[i];
             ApplyColors();
         }
 
@@ -183,11 +231,20 @@ namespace Platuva.Map
             ApplyColors();
         }
 
+        // Color mixed into the terrain colors (0: none), the placement ghost turns green or red with it
+        public void SetTint(Color color, float amount)
+        {
+            if (color == tint && Mathf.Approximately(amount, tintAmount)) return;
+            tint = color;
+            tintAmount = amount;
+            ApplyColors();
+        }
+
         public void SetPose(Board board, Hex origin, int rotation, int level)
         {
             transform.localPosition = board.ToLocal(origin, level);
-            var offsets = Cells(new Hex(0, 0), rotation);
-            for (int i = 0; i < 3; i++)
+            var offsets = Cells(new Hex(0, 0), rotation, CellCount);
+            for (int i = 0; i < CellCount; i++)
                 hexes[i].transform.localPosition = offsets[i].ToPosition(board.HexSize);
 
             UpdateOutlineShape(rotation);
@@ -197,22 +254,36 @@ namespace Platuva.Map
             ApplyColors();
         }
 
+        // Accessibility patterns on the placement ghost: a dashed outline (refused pose), wider lines
+        public void SetOutlineStyle(bool dashed, float widthScale)
+        {
+            if (dashed == dashedOutline && Mathf.Approximately(widthScale, outlineScale)) return;
+            dashedOutline = dashed;
+            outlineScale = widthScale;
+            int rotation = outlineRotation;
+            outlineRotation = -1;
+            UpdateOutlineShape(rotation < 0 ? 0 : rotation);
+        }
+
         // Only the outer edges of the tile get a line
         void UpdateOutlineShape(int rotation)
         {
-            rotation = (rotation % 6 + 6) % 6;
+            rotation = ((rotation % 6) + 6) % 6;
             if (outlineFilters == null || rotation == outlineRotation) return;
             outlineRotation = rotation;
-            for (int i = 0; i < outlineFilters.Length; i++)
+            float width = OutlineWidth * outlineScale;
+            for (int i = 0; i < CellCount; i++)
                 if (outlineFilters[i])
-                    outlineFilters[i].sharedMesh = OutlineMesh(outlineRadius, OutlineWidth, SharedEdges(i, rotation));
+                    outlineFilters[i].sharedMesh = dashedOutline
+                        ? DashedOutlineMesh(outlineRadius, width, SharedEdges(i, rotation, CellCount))
+                        : OutlineMesh(outlineRadius, width, SharedEdges(i, rotation, CellCount));
         }
 
         void ApplyColors()
         {
             var block = new MaterialPropertyBlock();
             float light = Mathf.Min(MaxLight, Level * LightPerLevel);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < CellCount; i++)
             {
                 if (!hexes[i]) continue;
                 Color color;
@@ -220,6 +291,7 @@ namespace Platuva.Map
                 if (heatmap) color = HeatColor(Level + 1);
                 else if (Biomes[i]) color = Color.Lerp(Biomes[i].color, Color.white, light);
                 else continue;
+                if (tintAmount > 0f) color = Color.Lerp(color, tint, tintAmount);
                 color.a = alpha;
                 block.SetColor(ColorId, color);
                 hexes[i].SetPropertyBlock(block);

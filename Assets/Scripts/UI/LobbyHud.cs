@@ -67,7 +67,13 @@ namespace Platuva.UI
         GameObject startBlock, turnBlock;
         RectTransform playersList;
         readonly List<PlayerRow> rows = new List<PlayerRow>();
-        readonly List<TimeButton> timeButtons = new List<TimeButton>();
+        // Turn time selector: previous / value / next, the value stays readable whatever the choices are
+        Button timeLess, timeMore;
+        Text timeValue;
+        // The room data comes back from the server a moment after a change: show the pick at once meanwhile
+        int pendingSeconds;
+        float pendingAt = -10f;
+        const float PendingFor = 3f;
 
         class PlayerRow
         {
@@ -75,14 +81,6 @@ namespace Platuva.UI
             public Text Name;
             public Button Kick;
             public string Id;
-        }
-
-        class TimeButton
-        {
-            public Button Button;
-            public Image Face;
-            public CanvasGroup Group;
-            public int Seconds;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -438,21 +436,19 @@ namespace Platuva.UI
             playersList = Stack("Players", stack, 6f);
 
             turnTimeText = Label("TurnTime", stack, body, 20, Ink, TextAnchor.MiddleLeft);
-            // Same height as the other buttons: a taller, easier target than a cramped short row
-            var times = Row("Times", stack, ButtonHeight, 6f);
-            foreach (int seconds in LobbySession.TurnTimeChoices)
-            {
-                var button = PaintedButton(times, ShortTimeText(seconds), 0f, 16, out _);
-                int picked = seconds;
-                button.onClick.AddListener(() => { if (session && session.IsHost) session.SetTurnSeconds(picked); });
-                timeButtons.Add(new TimeButton
-                {
-                    Button = button,
-                    Face = (Image)button.targetGraphic,
-                    Group = button.GetComponent<CanvasGroup>(),
-                    Seconds = seconds
-                });
-            }
+            turnTimeText.text = "Temps par tour";
+            // One wide engraved value between two arrows: five pills in a row were too narrow for their labels,
+            // and the chosen one lost its highlight as soon as it was clicked (the button's selected sprite won)
+            var times = Row("Times", stack, ButtonHeight, 8f);
+            timeLess = PaintedButton(times, "‹", 72f, 28, out _);
+            timeLess.onClick.AddListener(() => StepTurnTime(-1));
+            var plate = Node("Value", times);
+            plate.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            Paint(plate, "plaque_no_handles");
+            timeValue = Label("Text", plate, display, 24, Gold, TextAnchor.MiddleCenter);
+            Stretch(timeValue.rectTransform);
+            timeMore = PaintedButton(times, "›", 72f, 28, out _);
+            timeMore.onClick.AddListener(() => StepTurnTime(1));
 
             Size(Node("Space", stack), height: 6f);
             var start = Stack("Start", stack, 6f);
@@ -593,15 +589,15 @@ namespace Platuva.UI
             }
             for (int i = players.Count; i < rows.Count; i++) Show(rows[i].Root, false);
 
-            int current = session.TurnSeconds;
-            turnTimeText.text = $"Temps par tour : <b>{TimeText(current)}</b>";
+            int current = ShownTurnSeconds();
+            timeValue.text = TimeText(current);
             bool host = session.IsHost;
-            foreach (var time in timeButtons)
-            {
-                bool chosen = time.Seconds == current;
-                time.Face.sprite = Art(chosen ? "button_hover" : "button");
-                SetUsable(time.Button, host || chosen);
-            }
+            int index = System.Array.IndexOf(LobbySession.TurnTimeChoices, current);
+            // Only the host picks; the others just read the value
+            Show(timeLess.gameObject, host);
+            Show(timeMore.gameObject, host);
+            SetUsable(timeLess, host && index != 0);
+            SetUsable(timeMore, host && index != LobbySession.TurnTimeChoices.Length - 1);
 
             Show(startBlock, host);
             Show(turnBlock, !host);
@@ -621,11 +617,36 @@ namespace Platuva.UI
         }
 
         // 10s, 30s, 1min, 1min30, 5min — roomy label, used on the "Temps par tour" line
+        // The host's last pick until the room data catches up, then the room's value
+        int ShownTurnSeconds()
+        {
+            int stored = session.TurnSeconds;
+            if (stored == pendingSeconds || Time.unscaledTime - pendingAt > PendingFor) return stored;
+            return pendingSeconds;
+        }
+
+        void StepTurnTime(int step)
+        {
+            if (!session || !session.IsHost) return;
+            var choices = LobbySession.TurnTimeChoices;
+            int index = System.Array.IndexOf(choices, ShownTurnSeconds());
+            // A value outside the list (older room) starts from the default
+            if (index < 0) index = System.Array.IndexOf(choices, LobbySession.DefaultTurnSeconds);
+            int next = Mathf.Clamp(index + step, 0, choices.Length - 1);
+            if (next == index) return;
+            pendingSeconds = choices[next];
+            pendingAt = Time.unscaledTime;
+            session.SetTurnSeconds(pendingSeconds);
+            // No lingering "selected" look on the arrow that was just clicked
+            if (UnityEngine.EventSystems.EventSystem.current) UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+        }
+
         static string TimeText(int seconds)
         {
-            if (seconds < 60) return seconds + "s";
+            if (seconds < 60) return seconds + " secondes";
             int minutes = seconds / 60, rest = seconds % 60;
-            return rest == 0 ? minutes + "min" : $"{minutes}min{rest:00}";
+            if (rest != 0) return $"{minutes} min {rest:00}";
+            return minutes == 1 ? "1 minute" : minutes + " minutes";
         }
 
         // 10s, 30s, 1m, 1m30, 5m — compact label, used on the 5-way pill row so none of them overlap

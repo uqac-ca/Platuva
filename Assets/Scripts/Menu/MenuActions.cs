@@ -1,5 +1,6 @@
 using Platuva.CameraControl;
 using Platuva.Core;
+using Platuva.UI;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
@@ -56,8 +57,23 @@ namespace Platuva.Menu
         public void Quit() { SceneFlow.Quit(); }
         public void LocalTest() { SceneFlow.StartLocalTest(); }
 
+        // TUTORIEL button of the rules panel: same exit animation as Play, then a solo tutorial game in the Game scene
+        public void Tutorial()
+        {
+            ClosePanels();
+            var intro = GetComponent<MenuIntro>();
+            SceneLoader.Preload(SceneFlow.Game);
+            if (intro != null) intro.Leave(SceneFlow.StartTutorial, 0);   // 0 = the Rules plaque
+            else SceneFlow.StartTutorial();
+        }
+
         public void OpenRules() { Open(rulesPanel); }
-        public void OpenOptions() { RefreshKeys(); Open(optionsPanel); }
+        // The options window of the game (audio, graphics, accessibility, controls), the same as in the pause menu
+        public void OpenOptions()
+        {
+            ClosePanels();
+            OptionsWindow.Open();
+        }
         public void OpenCredits() { Open(creditsPanel); }
 
         public void ClosePanels()

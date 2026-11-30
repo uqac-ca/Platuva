@@ -21,7 +21,8 @@ namespace Platuva.Map
 
         void Update()
         {
-            if (Input.GetKeyDown(toggleKey)) Tile.Heatmap = !Tile.Heatmap;
+            // Not behind a menu (pause, options)
+            if (Input.GetKeyDown(toggleKey) && !Hud.InputBlocked) Tile.Heatmap = !Tile.Heatmap;
         }
 
         void OnDisable() => Tile.Heatmap = false;

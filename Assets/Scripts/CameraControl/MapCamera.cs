@@ -1,3 +1,4 @@
+using Platuva.Core;
 using Platuva.Map;
 using UnityEngine;
 
@@ -58,9 +59,13 @@ namespace Platuva.CameraControl
 
         void Update()
         {
-            HandleZoom();
-            HandleOrbit();
-            HandlePan();
+            // A menu is open over the game (pause, options): the view stays where it is, the easing still ends
+            if (!Hud.InputBlocked)
+            {
+                HandleZoom();
+                HandleOrbit();
+                HandlePan();
+            }
 
             focusTime += Time.deltaTime;
             zoomTime += Time.deltaTime;

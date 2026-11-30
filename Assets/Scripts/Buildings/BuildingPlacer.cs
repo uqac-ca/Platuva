@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Platuva.Core;
 using Platuva.Map;
+using Platuva.UI;
 using UnityEngine;
 
 namespace Platuva.Buildings
@@ -29,15 +30,20 @@ namespace Platuva.Buildings
         [SerializeField] BuildingView view;
         [SerializeField] Camera cam;
         [SerializeField] Material ghostMaterial;
+        [Tooltip("Opacity of the ghosts of another player's build, in his color")]
         [SerializeField] float ghostAlpha = 0.85f;
+        [Tooltip("Ghost color where our build is allowed, shown as soon as it is hovered")]
+        [SerializeField] Color validColor = new Color(0.25f, 1f, 0.35f, 0.8f);
         [Tooltip("Ghost color where the build is not allowed, shown as soon as it is hovered")]
-        [SerializeField] Color invalidColor = new Color(1f, 0.15f, 0.15f, 0.8f);
+        [SerializeField] Color invalidColor = new Color(1f, 0.08f, 0.06f, 0.85f);
 
         readonly List<GameObject> ghosts = new List<GameObject>();
         int selected;
         Hex shownHex;
         bool shownExpand;
-        bool shown, dirty;
+        bool shown, dirty, shownValid;
+        // The click that placed the tile must not also build or be refused
+        int beganFrame;
 
         public event Action<BuildMove> Chosen;
         public bool Active { get; private set; }
@@ -45,6 +51,8 @@ namespace Platuva.Buildings
         // Allowed build under the mouse while active, published live to the other players
         public bool HasHover { get; private set; }
         public BuildMove HoverMove { get; private set; }
+        // Why the hovered build is refused, null when it is allowed or nothing is hovered
+        public string Reason { get; private set; }
 
         public bool IsPointerOverPanel => Hud.IsPointerOver(this);
 
@@ -79,12 +87,14 @@ namespace Platuva.Buildings
             Player = player;
             Active = true;
             dirty = true;
+            beganFrame = Time.frameCount;
         }
 
         public void End()
         {
             Active = false;
             HasHover = false;
+            Reason = null;
             ClearGhosts();
         }
 
@@ -98,7 +108,7 @@ namespace Platuva.Buildings
                 return;
             }
             Player = player;
-            ShowGhosts(move, true, targets);
+            ShowGhosts(move, true, targets, true);
         }
 
         public void HideRemote()
@@ -116,11 +126,12 @@ namespace Platuva.Buildings
         {
             if (!Active) return;
 
-            for (int i = 0; i < ActionCount; i++)
+            for (int i = 0; i < ActionCount && !Hud.InputBlocked; i++)
                 if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
 
             var board = settlements.Board;
             HasHover = false;
+            Reason = null;
             if (Hud.PointerOverUi || !board.TryGetHex(cam.ScreenPointToRay(Input.mousePosition), out var hex))
             {
                 ClearGhosts();
@@ -128,40 +139,53 @@ namespace Platuva.Buildings
             }
 
             var move = new BuildMove(ActionTypes[selected], hex);
-            bool valid = settlements.TryResolve(Player, move, out var targets);
+            bool valid = settlements.TryResolve(Player, move, out var targets, out var reason);
             if (move.Type == BuildingType.Hut && !SingleHutHeld)
             {
                 // Next to the player's village the hut expands it, when the expansion is allowed
                 var expansion = BuildMove.Expansion(hex);
-                if (settlements.TryResolve(Player, expansion, out var area))
+                if (settlements.TryResolve(Player, expansion, out var area, out var expandReason))
                 {
                     move = expansion;
                     valid = true;
                     targets = area;
                 }
+                // Against the village, the expansion is what the player meant: tell why it fails
+                else if (!valid && settlements.AdjacentSettlements(Player, hex).Count > 0) reason = expandReason;
             }
             HasHover = valid;
             HoverMove = move;
+            Reason = valid ? null : reason;
 
-            if (valid && Input.GetMouseButtonDown(0))
+            if (Input.GetMouseButtonDown(0) && Time.frameCount != beganFrame)
             {
-                End();
-                Chosen?.Invoke(move);
-                return;
+                if (!valid)
+                {
+                    // The red ghost already says no, the message says why
+                    FeedbackMessages.Show(reason);
+                }
+                else
+                {
+                    End();
+                    Chosen?.Invoke(move);
+                    return;
+                }
             }
 
-            if (dirty || !shown || !hex.Equals(shownHex) || move.Expand != shownExpand) ShowGhosts(move, valid, targets);
+            if (dirty || !shown || !hex.Equals(shownHex) || move.Expand != shownExpand || valid != shownValid) ShowGhosts(move, valid, targets);
         }
 
         static bool SingleHutHeld => Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 
-        // Every hex the move would build on, or a red shape on the hovered hex when it is not allowed
-        void ShowGhosts(BuildMove move, bool valid, List<Hex> targets)
+        // Every hex the move would build on, in green, or a bright red shape on the hovered hex when it is not allowed
+        // Another player's hovered build shows in his own color
+        void ShowGhosts(BuildMove move, bool valid, List<Hex> targets, bool remote = false)
         {
             ClearGhosts();
             shown = true;
             shownHex = move.Hex;
             shownExpand = move.Expand;
+            shownValid = valid;
             dirty = false;
 
             var board = settlements.Board;
@@ -171,16 +195,42 @@ namespace Platuva.Buildings
                 targets = new List<Hex> { move.Hex };
             }
 
-            var color = view.PlayerColor(Player);
-            color.a = ghostAlpha;
+            Color color;
             if (!valid) color = invalidColor;
+            else if (remote)
+            {
+                color = view.PlayerColor(Player);
+                color.a = ghostAlpha;
+            }
+            else color = validColor;
             foreach (var target in targets)
             {
                 int count = move.Type == BuildingType.Hut ? Mathf.Max(1, board.LevelAt(target)) : 1;
                 var ghost = view.Create(move.Type, count, target, board.transform);
                 BuildingView.Tint(ghost, color, ghostMaterial);
                 ghosts.Add(ghost);
+                if (!remote && GameSettings.PlacementPatterns) ghosts.Add(PatternMark(board, target, valid, color));
             }
+        }
+
+        // Accessibility: a line around the hex under the ghost, solid when the build is allowed, dashed when refused
+        GameObject PatternMark(Board board, Hex hex, bool valid, Color color)
+        {
+            const float width = 0.16f;
+            var go = new GameObject("PatternMark");
+            go.transform.SetParent(board.transform, false);
+            go.transform.localPosition = board.SurfacePoint(hex) + Vector3.up * 0.06f;
+            go.AddComponent<MeshFilter>().sharedMesh = valid
+                ? Tile.OutlineMesh(board.HexSize, width, 0)
+                : Tile.DashedOutlineMesh(board.HexSize, width, 0);
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = ghostMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var block = new MaterialPropertyBlock();
+            color.a = 1f;
+            block.SetColor("_Color", color);
+            renderer.SetPropertyBlock(block);
+            return go;
         }
 
         void ClearGhosts()

@@ -176,9 +176,10 @@ namespace Platuva.Menu.EditorTools
             actions.devButton = dev.gameObject;
 
             // Rules / Options / Credits panels
-            actions.rulesPanel = Panel(c, "Panel_Rules", "RÈGLES", display, body, actions,
-                "", // empty for now: text to write in MenuPlatuva > Panel_Rules > Plaque > Text
-                out _);
+            // The rules are long: smaller text in a scrolling area (wheel or bar), the text itself is RulesText below
+            actions.rulesPanel = Panel(c, "Panel_Rules", "RÈGLES", display, body, actions, RulesText, out var rulesBody);
+            MakeScrollable(rulesBody, 26);
+            AddTutorialButton(actions.rulesPanel, display, actions);
             actions.creditsPanel = Panel(c, "Panel_Credits", "CRÉDITS", display, body, actions,
                 "Nicolas Defour\n" +
                 "Nathan Duhamel\n" +
@@ -217,6 +218,138 @@ namespace Platuva.Menu.EditorTools
             intro.plaques = plaqueRts;
             intro.actions = actions;
             return canvasGo;
+        }
+
+        // Text of the rules panel, shown to the player so it stays in French (rich text: <b>, <i>, <size>)
+        const string RulesText =
+            "<b>Le but</b>\n" +
+            "Chaque joueur incarne un dieu qui guide son peuple sur une île en formation. " +
+            "De 2 à 4 joueurs, chacun avec 20 huttes, 3 temples et 2 tours.\n\n" +
+
+            "<b>Le matériel</b>\n" +
+            "La pioche compte 48 tuiles. Chaque tuile a trois cases : un volcan et deux terrains " +
+            "(jungle, clairière, sable, roche ou lac). Au centre, trois volcans forment le début de l'île.\n\n" +
+
+            "<b>Un tour de jeu</b>\n" +
+            "1. Tu poses la tuile piochée.\n" +
+            "2. Tu construis.\n" +
+            "Un joueur qui ne peut rien construire après avoir posé sa tuile est éliminé.\n\n" +
+
+            "<b>Poser une tuile</b>\n" +
+            "• <i>Agrandir l'île</i> : la tuile se pose au niveau 1, sur des cases vides, en touchant l'île.\n" +
+            "• <i>Éruption</i> : la tuile se pose par-dessus d'autres tuiles et monte d'un niveau. " +
+            "Son volcan va sur un volcan, tourné autrement ; elle recouvre au moins deux tuiles ; " +
+            "ses trois cases sont au même niveau, sans vide dessous.\n" +
+            "Une éruption écrase les huttes qu'elle recouvre, mais jamais un village entier, ni un temple, ni une tour.\n" +
+            "• <i>Extension</i> Il est possible de poser une tuile n'ayant que deux biomes. En revanche, il n'y en a "+
+            "qu'une disponible par joueur alors pense à l'utiliser au bon moment.\n\n" +
+
+            "<b>Construire</b>\n" +
+            "Des bâtiments d'un même joueur qui se touchent forment un <i>village</i>. On ne construit jamais sur un volcan.\n" +
+            "• <i>Fonder un village</i> : une hutte sur une case libre de niveau 1.\n" +
+            "• <i>Étendre un village</i> : choisis un terrain qui touche ton village : toutes les cases libres de ce terrain " +
+            "qui touchent le village reçoivent des huttes, autant que leur niveau.\n" +
+            "• <i>Temple</i> : contre un de tes villages d'au moins 3 cases, qui n'a pas encore de temple.\n" +
+            "• <i>Tour</i> : sur une case de niveau 3 ou plus, contre un de tes villages qui n'a pas encore de tour.\n\n" +
+
+            "<b>Fin de la partie</b>\n" +
+            "• <i>Victoire immédiate</i> : le premier à poser tous ses bâtiments de deux types gagne " +
+            "(par exemple ses 3 temples et ses 2 tours).\n" +
+            "• <i>Fin de la pioche</i> : quand les 48 tuiles sont posées, celui qui a posé le plus de temples gagne, " +
+            "puis on compare les tours, puis les huttes.\n" +
+            "• <i>Élimination</i> : le dernier joueur encore en jeu gagne.\n\n" +
+
+            "<b>En ligne</b>\n" +
+            "L'hôte choisit la durée d'un tour, de 10 secondes à 5 minutes. Si le temps s'écoule, le jeu joue le tour à ta place.\n\n" +
+
+            "<b>Les commandes</b>\n" +
+            "Clic gauche : poser · R ou clic droit : tourner la tuile · C : changer le type de la tuile ·" +
+            "1, 2, 3 : hutte, temple, tour · Maj : une seule hutte contre ton village · molette : zoom ·"+
+            " Tab : voir les niveaux. Les touches de la caméra se choisissent dans les Options.\n\n" +
+
+            "<i>Pour apprendre en jouant, lance le tutoriel.</i>";
+
+        // Puts a panel text in a scrolling area at the same place: mouse wheel or the bar on the right
+        //  Scroll (ScrollRect)
+        //   +- Viewport (clips the text, catches the wheel)
+        //   |   +- Text (grows with its content)
+        //   +- Scrollbar
+        //       +- Sliding Area
+        //           +- Handle
+        static void MakeScrollable(Text text, int fontSize)
+        {
+            text.fontSize = fontSize;
+            text.alignment = TextAnchor.UpperLeft;
+            var area = text.rectTransform;
+
+            var scrollRt = Make("Scroll", area.parent);
+            scrollRt.SetSiblingIndex(area.GetSiblingIndex());
+            scrollRt.anchorMin = area.anchorMin;
+            scrollRt.anchorMax = area.anchorMax;
+            // A bit taller than the plain text area: up to the title, down to the buttons
+            scrollRt.offsetMin = new Vector2(110f, 225f);
+            scrollRt.offsetMax = new Vector2(-110f, -165f);
+
+            var viewport = Img("Viewport", scrollRt, null);
+            viewport.color = new Color(1f, 1f, 1f, 0f);
+            viewport.raycastTarget = true;
+            var viewportRt = viewport.rectTransform;
+            Stretch(viewportRt);
+            viewportRt.offsetMax = new Vector2(-30f, 0f); // room for the bar
+            viewport.gameObject.AddComponent<RectMask2D>();
+
+            area.SetParent(viewportRt, false);
+            area.anchorMin = new Vector2(0f, 1f);
+            area.anchorMax = new Vector2(1f, 1f);
+            area.pivot = new Vector2(0.5f, 1f);
+            area.anchoredPosition = Vector2.zero;
+            area.sizeDelta = Vector2.zero;
+            area.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var bar = Img("Scrollbar", scrollRt, null);
+            bar.color = new Color(BodyInk.r, BodyInk.g, BodyInk.b, 0.2f);
+            bar.raycastTarget = true;
+            var barRt = bar.rectTransform;
+            barRt.anchorMin = new Vector2(1f, 0f);
+            barRt.anchorMax = Vector2.one;
+            barRt.pivot = new Vector2(1f, 0.5f);
+            barRt.sizeDelta = new Vector2(12f, 0f);
+            barRt.anchoredPosition = Vector2.zero;
+            var sliding = Make("Sliding Area", barRt);
+            Stretch(sliding);
+            var handle = Img("Handle", sliding, null);
+            handle.color = GoldDark;
+            handle.raycastTarget = true;
+            Stretch(handle.rectTransform);
+            var scrollbar = bar.gameObject.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handle.rectTransform;
+            scrollbar.targetGraphic = handle;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+
+            var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
+            scroll.content = area;
+            scroll.viewport = viewportRt;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40f;
+            scroll.verticalScrollbar = scrollbar;
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+        }
+
+        // Rules panel: RETOUR moves to the left, TUTORIEL (solo guided game, see TutorialDirector) goes to the right
+        static void AddTutorialButton(GameObject rulesPanel, Font display, MenuActions actions)
+        {
+            var plaque = (RectTransform)rulesPanel.transform.Find("Plaque");
+            var back = (RectTransform)plaque.Find("Button_Back");
+            back.anchoredPosition = new Vector2(-140f, back.anchoredPosition.y);
+
+            var tutorial = PlaqueButton("Button_Tutorial", plaque, Spr("plaque_small"), null, Spr("glow_small"), actions.Tutorial);
+            var rt = (RectTransform)tutorial.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.anchoredPosition = new Vector2(140f, back.anchoredPosition.y);
+            PlaqueLabel(tutorial, "TUTORIEL", display, 24);
         }
 
         // Full screen panel: dimmed background + big marble plaque with title, text and Back button

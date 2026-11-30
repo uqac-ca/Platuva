@@ -31,7 +31,7 @@ namespace Platuva.EditorTools
         {
             { "plaque", new Vector4(60 + 18, 24 + 18, 60 + 18, 24 + 18) },
             { "plaque_no_handles", new Vector4(24 + 18, 24 + 18, 24 + 18, 24 + 18) },
-            { "stele", new Vector4(50 + 20, 90 + 20, 50 + 20, 330 + 20) },
+            { "stele", new Vector4(50 + 20, 90 + 20, 50 + 20, 390 + 20) },   // 60 px above the owl for her raised wing
             { "button", new Vector4(52 + 16, 46 + 16, 52 + 16, 46 + 16) },
             { "button_hover", new Vector4(52 + 16, 46 + 16, 52 + 16, 46 + 16) },
             { "button_pressed", new Vector4(52 + 16, 46 + 16, 52 + 16, 46 + 16) },

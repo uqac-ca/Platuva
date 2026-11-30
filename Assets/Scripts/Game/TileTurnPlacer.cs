@@ -1,10 +1,13 @@
 using System;
+using Platuva.Core;
 using Platuva.Map;
+using Platuva.UI;
 using UnityEngine;
 
 namespace Platuva.Game
 {
-    // Tile phase of a turn: ghost tile under the mouse, green or red outline around the hexes it would cover
+    // Tile phase of a turn: ghost tile under the mouse, tinted green or bright red with the same outline around the
+    // hexes it would cover, live while it is hovered. A click on a refused pose shows why (FeedbackMessages)
     // The game loop calls Begin with the drawn tile, then gets the pose from Chosen
     public class TileTurnPlacer : MonoBehaviour
     {
@@ -13,10 +16,15 @@ namespace Platuva.Game
         [SerializeField] Board board;
         [SerializeField] Camera cam;
         [SerializeField] Tile tilePrefab;
+        [SerializeField] Tile twoHexTilePrefab;
         [SerializeField] Material ghostMaterial;
         [SerializeField] float ghostHover = 0.15f;
         [SerializeField] Color validColor = new Color(0.2f, 1f, 0.3f, 0.6f);
-        [SerializeField] Color invalidColor = new Color(1f, 0.15f, 0.15f, 0.6f);
+        [SerializeField] Color invalidColor = new Color(1f, 0.08f, 0.06f, 0.6f);
+        [Tooltip("How much of the green goes into the ghost's terrain colors when the pose is allowed")]
+        [SerializeField, Range(0f, 1f)] float validTint = 0.3f;
+        [Tooltip("How much of the red goes into the ghost's terrain colors when the pose is refused")]
+        [SerializeField, Range(0f, 1f)] float invalidTint = 0.6f;
 
         // Width of the outline
         const float MarkWidth = 0.1f;
@@ -27,6 +35,9 @@ namespace Platuva.Game
         TileRules rules;
         Func<bool> blocked;
         int rotation;
+        // A click of the frame the turn began belongs to what came before
+        int beganFrame;
+        Tile activePrefab;
 
         public event Action<Hex, int> Chosen;
         public bool Active { get; private set; }
@@ -49,12 +60,30 @@ namespace Platuva.Game
         // blocked returns true while the mouse is over some UI
         public void Begin(Biome volcano, Biome terrainA, Biome terrainB, TileRules placementRules, Func<bool> blocked = null)
         {
-            CreateObjects();
+            HasHover = false;
+            Reason = null;
+            Hide();
+            activePrefab = tilePrefab;
+            RebuildGhost();
             ghost.SetBiomes(volcano, terrainA, terrainB);
             rules = placementRules;
             this.blocked = blocked;
-            Reason = null;
             Active = true;
+        }
+
+        // Accept creation of 2-Hex tile without volcano
+        public void BeginTwoHex(Biome terrainA, Biome terrainB, TileRules placementRules, Func<bool> blocked = null)
+        {
+            HasHover = false;
+            Reason = null;
+            Hide();
+            activePrefab = twoHexTilePrefab ? twoHexTilePrefab : tilePrefab;
+            RebuildGhost();
+            ghost.SetBiomes(terrainA, terrainB);
+            rules = placementRules;
+            this.blocked = blocked;
+            Active = true;
+            beganFrame = Time.frameCount;
         }
 
         public void End()
@@ -64,20 +93,58 @@ namespace Platuva.Game
             HasHover = false;
             Hide();
         }
+        
+        // Recreate ghost if prefab changes (2-Hex vs 3-Hex)
+        void RebuildGhost()
+        {
+            if (ghost && ghost.CellCount == (activePrefab ? activePrefab.CellCount : 3))
+            {
+                Hide();
+                return;
+            }
+            if(ghost) Destroy(ghost.gameObject);
+            ghost = null;
+            CreateObjects();
+        }
 
         // Ghost of another player's hovered tile, only while we are not placing ours
         public void ShowRemote(Biome volcano, Biome terrainA, Biome terrainB, Hex origin, int rotation)
         {
             if (Active) return;
-            CreateObjects();
-            Hide();
+            activePrefab = tilePrefab;
+            RebuildGhost();
             ghost.SetBiomes(volcano, terrainA, terrainB);
-            ghost.SetOutline(Color.white);
-            ghost.gameObject.SetActive(true);
-            ghost.SetPose(board, origin, rotation, board.LevelFor(Tile.Cells(origin, rotation)));
-            ghost.transform.localPosition += Vector3.up * ghostHover;
+            PoseRemote(origin, rotation);
         }
 
+        // Ghost of another player's hovered 2-hex reserve tile, only while we are not placing ours
+        public void ShowRemoteTwoHex(Biome terrainA, Biome terrainB, Hex origin, int rotation)
+        {
+            if (Active) return;
+            var prevPrefab = activePrefab;
+            activePrefab = twoHexTilePrefab ? twoHexTilePrefab : tilePrefab;
+            RebuildGhost();
+
+            if (!ghost) return;
+            ghost.SetBiomes(terrainA, terrainB);
+            PoseRemote(origin, rotation);
+
+        }
+
+        void PoseRemote(Hex origin, int rotation)
+        {
+            var cells = Tile.Cells(origin, rotation, ghost.CellCount);
+            ghost.SetOutline(Color.white);
+            ghost.SetOutlineStyle(false, 1f);
+            ghost.SetTint(Color.white, 0f);
+            ghost.gameObject.SetActive(true);
+            ghost.SetPose(board, origin, rotation, board.LevelFor(cells));
+            float rise = 0F;
+            foreach (var cell in cells)
+                rise = Mathf.Max(rise, board.SurfaceY(cell) - board.LevelAt(cell) * board.TileHeight);
+            ghost.transform.localPosition += Vector3.up * ghostHover;
+        }
+        
         public void HideRemote()
         {
             if (!Active) Hide();
@@ -87,7 +154,7 @@ namespace Platuva.Game
         {
             if (ghost) return;
 
-            ghost = Instantiate(tilePrefab, board.transform);
+            ghost = Instantiate(activePrefab, board.transform);
             ghost.name = "TileGhost";
             // Opaque like a real tile, its outline shows if the pose is allowed
 
@@ -116,7 +183,7 @@ namespace Platuva.Game
 
             bool overUi = blocked != null && blocked();
             // The camera has its own keys, the tile turns with R or RMB
-            if (Input.GetKeyDown(KeyCode.R) || (!overUi && Input.GetMouseButtonDown(1)))
+            if ((Input.GetKeyDown(KeyCode.R) && !Hud.InputBlocked) || (!overUi && Input.GetMouseButtonDown(1)))
                 rotation = (rotation + 1) % 6;
 
             HasHover = false;
@@ -127,16 +194,19 @@ namespace Platuva.Game
                 return;
             }
 
-            var cells = Tile.Cells(origin, rotation);
+            int cellCount = ghost ? ghost.CellCount : 3;
+            bool hasVolcano = cellCount >= 3;
+            var cells = Tile.Cells(origin, rotation, cellCount);
             foreach (var cell in cells)
             {
                 if (board.Contains(cell)) continue;
                 Reason = null;
                 Hide();
+                if (Input.GetMouseButtonDown(0) && Time.frameCount != beganFrame) FeedbackMessages.Show("Hors du plateau");
                 return;
             }
 
-            bool valid = rules.IsValid(origin, rotation, out var reason);
+            bool valid = rules.IsAllowed(origin, rotation, out var reason, cellCount, hasVolcano);
             Reason = valid ? null : reason;
             HasHover = true;
             HoverOrigin = origin;
@@ -147,6 +217,9 @@ namespace Platuva.Game
             var outline = valid ? validColor : invalidColor;
             outline.a = 1f;
             ghost.SetOutline(outline);
+            // Accessibility patterns: the outline of the ghost itself is solid (allowed) or dashed (refused)
+            ghost.SetOutlineStyle(GameSettings.PlacementPatterns && !valid, GameSettings.PlacementPatterns ? 2.2f : 1f);
+            ghost.SetTint(valid ? validColor : invalidColor, valid ? validTint : invalidTint);
             ghost.gameObject.SetActive(true);
             ghost.SetPose(board, origin, rotation, level);
             // Stay above the highest terrain under the ghost
@@ -157,17 +230,33 @@ namespace Platuva.Game
 
             var block = new MaterialPropertyBlock();
             block.SetColor(ColorId, valid ? validColor : invalidColor);
+            // Accessibility: the pattern says it too, solid line allowed, dashed line refused
+            bool patterns = GameSettings.PlacementPatterns;
+            bool dashed = patterns && !valid;
+            float width = patterns ? MarkWidth * 1.6f : MarkWidth;
             for (int i = 0; i < marks.Length; i++)
             {
+                if (i >= cells.Length)
+                {
+                    marks[i].gameObject.SetActive(false);
+                    continue;
+                }
+
                 marks[i].gameObject.SetActive(true);
                 // No lines between the three hexes
-                markFilters[i].sharedMesh = Tile.OutlineMesh(board.HexSize, MarkWidth, Tile.SharedEdges(i, rotation));
+                int skip = Tile.SharedEdges(i, rotation, cellCount);
+                markFilters[i].sharedMesh = dashed ? Tile.DashedOutlineMesh(board.HexSize, width, skip) : Tile.OutlineMesh(board.HexSize, width, skip);
                 marks[i].transform.localPosition = board.SurfacePoint(cells[i]) + Vector3.up * 0.06f;
                 marks[i].SetPropertyBlock(block);
             }
 
-            if (valid && Input.GetMouseButtonDown(0))
+            if (Input.GetMouseButtonDown(0) && Time.frameCount != beganFrame)
             {
+                if (!valid)
+                {
+                    FeedbackMessages.Show(reason);
+                    return;
+                }
                 End();
                 Chosen?.Invoke(origin, rotation);
             }

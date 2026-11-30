@@ -56,10 +56,17 @@ namespace Platuva.Core
         public static bool IsPointerOver(object owner) =>
             panels.TryGetValue(owner, out var panel) && Fresh(panel.frame) && panel.rect.Contains(MouseGui);
 
+        // True while a menu covers the game (pause menu, options, rules): the camera and the board ignore the player
+        public static bool InputBlocked { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => InputBlocked = false;
+
         public static bool PointerOverUi
         {
             get
             {
+                if (InputBlocked) return true;
                 var mouse = MouseGui;
                 foreach (var panel in panels.Values)
                     if (Fresh(panel.frame) && panel.rect.Contains(mouse)) return true;

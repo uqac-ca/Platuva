@@ -54,6 +54,37 @@ namespace Platuva.Map
             return mesh;
         }
 
+        // Same outline cut in dashes (accessibility: a refused pose), dashes per edge, the gaps as long as the dashes
+        public static Mesh DashedRing(float radius, float width, int skipEdges = 0, int dashes = 3)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            int pieces = dashes * 2 - 1;
+            for (int i = 0; i < 6; i++)
+            {
+                if ((skipEdges >> i & 1) != 0) continue;
+                Vector3 a = Corner(radius, i);
+                Vector3 b = Corner(radius, i + 1);
+                Vector3 innerA = Corner(radius - width, i);
+                Vector3 innerB = Corner(radius - width, i + 1);
+                for (int piece = 0; piece < pieces; piece += 2)
+                {
+                    float from = (float)piece / pieces, to = (float)(piece + 1) / pieces;
+                    Vector3 outerFrom = Vector3.Lerp(a, b, from), outerTo = Vector3.Lerp(a, b, to);
+                    Vector3 innerFrom = Vector3.Lerp(innerA, innerB, from), innerTo = Vector3.Lerp(innerA, innerB, to);
+                    AddTri(verts, tris, innerFrom, outerTo, outerFrom);
+                    AddTri(verts, tris, innerFrom, innerTo, outerTo);
+                }
+            }
+
+            var mesh = new Mesh { name = "HexDashedRing" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         // Pointy top corners, counter clockwise from above starting at 30 degrees
         public static Vector3 Corner(float radius, int i)
         {
