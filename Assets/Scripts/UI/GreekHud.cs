@@ -536,10 +536,13 @@ namespace Platuva.UI
 
         // ---------------------------------------------------------------- clepsydra (turn timer)
 
+        // Where the clepsydra sits when nothing else takes the top right corner
+        static readonly Vector2 ClepsydraCorner = new Vector2(-28f, -22f);
+
         void BuildClepsydra()
         {
             // Top right corner, clear of the frieze and of the board
-            clepsydra = Anchored("Clepsydra", root, new Vector2(1f, 1f), new Vector2(-28f, -22f), new Vector2(150f, 196f));
+            clepsydra = Anchored("Clepsydra", root, new Vector2(1f, 1f), ClepsydraCorner, new Vector2(150f, 196f));
             Picture("Tondo", clepsydra, "clepsydra_tondo", 0, 0, 150, 150, Image.Type.Simple, true);
             alarm = Picture("Alarm", clepsydra, "clepsydra_alarm", -6, -6, 162, 162);
             Picture("Hollow", clepsydra, "clepsydra_hollow", 35, 22, 80, 96);
@@ -558,6 +561,29 @@ namespace Platuva.UI
             bool running = timer && timer.Running;
             clepsydra.gameObject.SetActive(running);
             if (!running) return;
+
+            // The special tiles plaque takes the top right corner: the clepsydra then sits between the frieze
+            // (players and buildings left) and that plaque, centered in the gap, shrunk if the gap is narrow
+            if (reservePanel && reservePanel.gameObject.activeSelf)
+            {
+                const float margin = 10f;
+                float width = clepsydra.sizeDelta.x;
+                // Distances measured from the right edge of the screen
+                float plaqueLeft = -reservePanel.anchoredPosition.x + reservePanel.sizeDelta.x;
+                float friezeRight = frieze && frieze.gameObject.activeSelf
+                    ? root.rect.width * 0.5f - frieze.sizeDelta.x * frieze.localScale.x * 0.5f
+                    : plaqueLeft + width + 2f * margin;
+                float gap = Mathf.Max(0f, friezeRight - plaqueLeft - 2f * margin);
+                float scale = Mathf.Clamp(gap / width, 0.6f, 1f);
+                float center = (plaqueLeft + friezeRight) * 0.5f;
+                clepsydra.localScale = Vector3.one * scale;
+                clepsydra.anchoredPosition = new Vector2(-(center - width * scale * 0.5f), reservePanel.anchoredPosition.y);
+            }
+            else
+            {
+                clepsydra.localScale = Vector3.one;
+                clepsydra.anchoredPosition = ClepsydraCorner;
+            }
 
             float fill = timer.Total > 0f ? Mathf.Clamp01(timer.Remaining / timer.Total) : 0f;
             // The water shape covers 17% to 78% of the vessel picture height
