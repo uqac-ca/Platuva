@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Platuva.CameraControl;
 using Platuva.Core;
 using Platuva.Map;
+using Platuva.Menu;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -94,13 +95,29 @@ namespace Platuva.UI
                 value.text = VolumeText();
             });
             value.text = VolumeText();
+            VolumeRow(page, "Musique", () => VolumesAudio.Musique, v => VolumesAudio.Musique = v);
+            VolumeRow(page, "Effets sonores", () => VolumesAudio.Effets, v => VolumesAudio.Effets = v);
             var mute = UiKit.SettingRow(page, "Couper le son", out _);
             UiKit.Switch(mute, () => GameSettings.Volume <= 0f, on =>
             {
                 GameSettings.Volume = on ? 0f : 0.8f;
                 value.text = VolumeText();
             });
-            Note(page, "Règle le volume de tout le jeu : minuteur, constructions, éruptions et menus.");
+            Note(page, "Volume général : tout le son du jeu. Musique : la musique du menu.\n" +
+                       "Effets sonores : minuteur, constructions, éruptions et boutons.");
+        }
+
+        // Musique et Effets sonores : même affichage que le volume général (de 0 à 100 %, par pas de 10 %)
+        static void VolumeRow(Transform page, string name, Func<float> get, Action<float> set)
+        {
+            var row = UiKit.SettingRow(page, name, out _);
+            Text value = null;
+            value = UiKit.Stepper(row, step =>
+            {
+                set(Mathf.Clamp01(Mathf.Round(get() * 10f + step) / 10f));
+                value.text = VolumesAudio.Texte(get());
+            });
+            value.text = VolumesAudio.Texte(get());
         }
 
         static string VolumeText()

@@ -17,6 +17,9 @@ namespace Platuva.Menu
         public AudioClip intro;
         [Tooltip("menu_mare_nostrum : tourne en boucle ensuite")]
         public AudioClip boucle;
+        [Tooltip("Facultatif : même morceau que la boucle mais sans la mer au début. Joué une fois quand on arrive directement " +
+                 "sur le menu (intro passée, retour d'une partie), puis la boucle prend le relais")]
+        public AudioClip debutSansMer;
 
         [Header("Réglages")]
         [Range(0f, 1f)] public float volume = 0.8f;
@@ -28,7 +31,7 @@ namespace Platuva.Menu
         public string scenesSilencieuses = "Game";
 
         static bool introJouee;
-        AudioSource srcIntro, srcBoucle;
+        AudioSource srcIntro, srcBoucle, srcDebut;
         float gIntro = 1f, gIntroCible = 1f;      // fondu de l'intro quand on la passe
         float gBoucle = 1f, gBoucleCible = 1f;    // fondu d'entrée de la boucle
         float gScene = 1f, gSceneCible = 1f;      // silence pendant la partie
@@ -40,7 +43,8 @@ namespace Platuva.Menu
         {
             srcIntro = gameObject.AddComponent<AudioSource>();
             srcBoucle = gameObject.AddComponent<AudioSource>();
-            foreach (var s in new[] { srcIntro, srcBoucle })
+            srcDebut = gameObject.AddComponent<AudioSource>();
+            foreach (var s in new[] { srcIntro, srcBoucle, srcDebut })
             {
                 s.playOnAwake = false;
                 s.spatialBlend = 0f;
@@ -49,6 +53,17 @@ namespace Platuva.Menu
             srcIntro.clip = intro;
             srcBoucle.clip = boucle;
             srcBoucle.loop = true;
+            // Réglage « Musique » des options (et pas « Effets sonores »)
+            VolumesAudio.SourcesMusique.Add(srcIntro);
+            VolumesAudio.SourcesMusique.Add(srcBoucle);
+            VolumesAudio.SourcesMusique.Add(srcDebut);
+        }
+
+        void OnDestroy()
+        {
+            VolumesAudio.SourcesMusique.Remove(srcIntro);
+            VolumesAudio.SourcesMusique.Remove(srcBoucle);
+            VolumesAudio.SourcesMusique.Remove(srcDebut);
         }
 
         void OnEnable() { SceneManager.activeSceneChanged += SceneChangee; }
@@ -60,6 +75,7 @@ namespace Platuva.Menu
             if (boucle == null) return;
             srcIntro.Stop();
             srcBoucle.Stop();
+            srcDebut.Stop();
             double maintenant = AudioSettings.dspTime + 0.1;
             if (!introJouee && intro != null)
             {
@@ -72,9 +88,8 @@ namespace Platuva.Menu
             }
             else
             {
-                // Retour au menu (ou pas d'intro) : la boucle directement, en fondu
-                gBoucle = 0f;
-                srcBoucle.Play();
+                // Retour au menu (ou pas d'intro) : la musique directement, sans la mer
+                LancerDirect();
             }
             AppliquerScene(SceneManager.GetActiveScene().name, true);
             MajVolumes();
@@ -95,11 +110,8 @@ namespace Platuva.Menu
             gSceneCible = silence ? 0f : 1f;
             if (immediat) gScene = gSceneCible;
             // On revient d'une partie : la boucle reprend
-            if (!silence && boucle != null && !srcBoucle.isPlaying && !enIntro)
-            {
-                gBoucle = 0f;
-                srcBoucle.Play();
-            }
+            if (!silence && boucle != null && !srcBoucle.isPlaying && !srcDebut.isPlaying && !enIntro)
+                LancerDirect();
         }
 
         void Update()
@@ -116,7 +128,11 @@ namespace Platuva.Menu
             gBoucle = Mathf.MoveTowards(gBoucle, gBoucleCible, pas);
             gScene = Mathf.MoveTowards(gScene, gSceneCible, pas * 0.8f);
             if (gIntro <= 0f && srcIntro.isPlaying) srcIntro.Stop();
-            if (gScene <= 0f && srcBoucle.isPlaying && !enIntro) srcBoucle.Stop();
+            if (gScene <= 0f && !enIntro && (srcBoucle.isPlaying || srcDebut.isPlaying))
+            {
+                srcBoucle.Stop();
+                srcDebut.Stop();
+            }
             MajVolumes();
         }
 
@@ -124,15 +140,36 @@ namespace Platuva.Menu
         {
             enIntro = false;
             gIntroCible = 0f;
-            srcBoucle.Stop();          // annule le départ programmé
-            gBoucle = 0f;
-            srcBoucle.Play();
+            LancerDirect();
+        }
+
+        // Musique lancée directement, sans la mer : le début sans mer une fois, puis la boucle enchaînée à l'échantillon près.
+        // Sans fichier « début sans mer » : la boucle seule, en fondu.
+        void LancerDirect()
+        {
+            srcBoucle.Stop();          // annule un départ programmé
+            srcDebut.Stop();
+            if (debutSansMer != null)
+            {
+                gBoucle = 1f;          // le morceau commence déjà par une montée douce : pas de fondu
+                srcDebut.clip = debutSansMer;
+                double depart = AudioSettings.dspTime + 0.05;
+                srcDebut.PlayScheduled(depart);
+                srcBoucle.PlayScheduled(depart + (double)debutSansMer.samples / debutSansMer.frequency);
+            }
+            else
+            {
+                gBoucle = 0f;
+                srcBoucle.Play();
+            }
         }
 
         void MajVolumes()
         {
-            srcIntro.volume = volume * gIntro * gScene;
-            srcBoucle.volume = volume * gBoucle * gScene;
+            float v = volume * VolumesAudio.Musique * VolumesAudio.Attenuation;
+            srcIntro.volume = v * gIntro * gScene;
+            srcBoucle.volume = v * gBoucle * gScene;
+            srcDebut.volume = v * gBoucle * gScene;
         }
 
         static bool ToucheOuClic()
