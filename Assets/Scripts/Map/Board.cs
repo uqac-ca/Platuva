@@ -57,9 +57,25 @@ namespace Platuva.Map
         public float WorldRadius => radius * hexSize * 1.7320508f;
         public IReadOnlyDictionary<Hex, Cell> Cells => cells;
 
+        // The grid lines of the ground, shown or hidden with the BoardGrid option
+        Material islandInstance;
+        GameObject flatGrid;
+
         void Awake()
         {
             if (groundMaterial) BuildGround();
+            ApplyGridOption();
+        }
+
+        void OnEnable() => Platuva.Core.GameSettings.Changed += ApplyGridOption;
+        void OnDisable() => Platuva.Core.GameSettings.Changed -= ApplyGridOption;
+
+        void ApplyGridOption()
+        {
+            bool show = Platuva.Core.GameSettings.BoardGrid;
+            // Negative width: the shader draws no line at all (0 still leaves a hairline of antialiasing)
+            if (islandInstance) islandInstance.SetFloat("_LineWidth", show ? gridLineWidth * 1.4f : -1f);
+            if (flatGrid) flatGrid.SetActive(show);
         }
 
         void BuildGround()
@@ -110,7 +126,7 @@ namespace Platuva.Map
             {
                 var lineMaterial = new Material(groundMaterial) { name = "GroundGrid" };
                 lineMaterial.color = Color.Lerp(groundMaterial.color, Color.black, 0.2f);
-                AddGround("GroundGrid", lines, lineMaterial);
+                flatGrid = AddGround("GroundGrid", lines, lineMaterial);
             }
         }
 
@@ -118,6 +134,7 @@ namespace Platuva.Map
         void BuildIsland()
         {
             var material = new Material(islandMaterial) { name = "BoardIsland" };
+            islandInstance = material;
             material.SetFloat("_HexSize", hexSize);
             material.SetFloat("_BoardRadius", radius);
             material.SetFloat("_SeaLevel", seaLevel);
@@ -129,7 +146,7 @@ namespace Platuva.Map
             go.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
 
-        void AddGround(string name, List<CombineInstance> parts, Material material)
+        GameObject AddGround(string name, List<CombineInstance> parts, Material material)
         {
             var mesh = new Mesh { name = "Board" + name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             mesh.CombineMeshes(parts.ToArray(), true, true);
@@ -138,6 +155,7 @@ namespace Platuva.Map
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            return go;
         }
 
         public bool Contains(Hex hex) => hex.Length <= radius;
@@ -184,14 +202,70 @@ namespace Platuva.Map
 
         public Vector3 ToLocal(Hex hex, int level) => hex.ToPosition(hexSize) + Vector3.up * (level * tileHeight);
 
+        // Hex under a ray (the mouse): the first tile the ray meets, its top at its real height,
+        // else the empty hex where the ray reaches the ground (to grow the island)
+        // The ray is followed in small steps from above the highest tile down to the ground: no collider needed
         public bool TryGetHex(Ray ray, out Hex hex)
         {
             hex = default;
             var plane = new Plane(transform.up, transform.position);
-            if (!plane.Raycast(ray, out float distance)) return false;
+            if (!plane.Raycast(ray, out float groundDistance)) return false;
 
-            hex = Hex.FromPosition(transform.InverseTransformPoint(ray.GetPoint(distance)), hexSize);
+            if (TryHitTiles(ray, groundDistance, out hex)) return true;
+
+            hex = Hex.FromPosition(transform.InverseTransformPoint(ray.GetPoint(groundDistance)), hexSize);
             return true;
+        }
+
+        bool TryHitTiles(Ray ray, float groundDistance, out Hex hex)
+        {
+            hex = default;
+            if (cells.Count == 0) return false;
+
+            // In board space, where the tops of the tiles are SurfaceY above y = 0
+            var origin = transform.InverseTransformPoint(ray.origin);
+            var direction = transform.InverseTransformDirection(ray.direction).normalized;
+            if (direction.y >= -0.0001f) return false;
+            float scale = transform.TransformVector(direction).magnitude;
+
+            // Start where the ray goes below the highest tile top, nothing to hit before
+            int highest = 0;
+            foreach (var cell in cells.Values) highest = Mathf.Max(highest, cell.Level);
+            float top = (highest + 1) * tileHeight;
+            float start = Mathf.Max(0f, (top - origin.y) / direction.y);
+            float end = groundDistance / Mathf.Max(scale, 0.0001f);
+            if (start >= end) return false;
+
+            // Steps of a fifth of a hex, then a few halvings around the first hit for a clean edge
+            float step = hexSize * 0.2f;
+            float previous = start;
+            for (float t = start; t <= end + step; t += step)
+            {
+                float at = Mathf.Min(t, end);
+                if (!Below(origin + direction * at, out _))
+                {
+                    previous = at;
+                    continue;
+                }
+
+                float above = previous, below = at;
+                for (int i = 0; i < 6; i++)
+                {
+                    float middle = (above + below) * 0.5f;
+                    if (Below(origin + direction * middle, out _)) below = middle;
+                    else above = middle;
+                }
+                Below(origin + direction * below, out hex);
+                return true;
+            }
+            return false;
+        }
+
+        // True when the point is under the top of the tile at its place
+        bool Below(Vector3 local, out Hex hex)
+        {
+            hex = Hex.FromPosition(local, hexSize);
+            return cells.ContainsKey(hex) && local.y <= SurfaceY(hex);
         }
     }
 }

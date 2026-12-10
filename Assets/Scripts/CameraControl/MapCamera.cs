@@ -7,7 +7,9 @@ namespace Platuva.CameraControl
     // Flies over the board. Zoom moves the camera along a bezier path,
     // so it gets lower and more tilted when close, higher and top down when far.
     // The turn keys (see KeyBindings) orbit around the focus in 45 degree steps with their own easing,
-    // panning follows the view direction.
+    // or smoothly while held when the SmoothRotation option is on. Panning follows the view direction.
+    // The camera never goes into the tiles: it looks at the top of the tiles under the focus (followed smoothly),
+    // and it is lifted when it would be lower than the tiles under it plus groundClearance.
     [RequireComponent(typeof(Camera))]
     public class MapCamera : MonoBehaviour
     {
@@ -35,6 +37,16 @@ namespace Platuva.CameraControl
         [Tooltip("Easing of a turn")]
         [SerializeField] CubicBezier orbitEasing = new CubicBezier(0.45f, 0f, 0.15f, 1f);
 
+        [Header("Smooth rotation (option)")]
+        [Tooltip("Degrees per second while a turn key is held, when the SmoothRotation option is on")]
+        [SerializeField] float smoothTurnSpeed = 90f;
+
+        [Header("Ground")]
+        [Tooltip("Smallest height kept between the camera and the top of the tiles under it")]
+        [SerializeField] float groundClearance = 0.8f;
+        [Tooltip("How fast the point looked at follows the height of the tiles, higher is faster")]
+        [SerializeField] float groundFollow = 6f;
+
         [Header("Easing")]
         [SerializeField] float easeDuration = 0.45f;
         [SerializeField] CubicBezier easing = new CubicBezier(0.16f, 1f, 0.3f, 1f);
@@ -46,6 +58,8 @@ namespace Platuva.CameraControl
         float focusTime, zoomTime, yawTime;
         Vector3 lastMouse;
         Vector3 shakeOffset;
+        // Height of the tiles under the focus, smoothed
+        float groundY;
         
         void Awake()
         {
@@ -73,6 +87,7 @@ namespace Platuva.CameraControl
             yaw = Mathf.LerpUnclamped(yawFrom, yawTo, orbitEasing.Evaluate(yawTime / orbitDuration));
             focus = Vector3.LerpUnclamped(focusFrom, focusTo, easing.Evaluate(focusTime / easeDuration));
             zoom = Mathf.LerpUnclamped(zoomFrom, zoomTo, easing.Evaluate(zoomTime / easeDuration));
+            groundY = Mathf.Lerp(groundY, GroundAt(focus), 1f - Mathf.Exp(-groundFollow * Time.deltaTime));
             ApplyPose();
         }
 
@@ -92,6 +107,18 @@ namespace Platuva.CameraControl
         void HandleOrbit()
         {
             if (Platuva.Core.Hud.Typing) return;   // keys typed in the chat
+
+            if (GameSettings.SmoothRotation)
+            {
+                // Option: turns as long as the key is held, no easing
+                int held = (Input.GetKey(KeyBindings.TurnRight) ? 1 : 0) - (Input.GetKey(KeyBindings.TurnLeft) ? 1 : 0);
+                if (held == 0) return;
+                yawTo += held * smoothTurnSpeed * Time.deltaTime;
+                yawFrom = yawTo;
+                yawTime = orbitDuration;
+                return;
+            }
+
             int turn = (Input.GetKeyDown(KeyBindings.TurnRight) ? 1 : 0) - (Input.GetKeyDown(KeyBindings.TurnLeft) ? 1 : 0);
             if (turn != 0) Turn(turn);
         }
@@ -139,10 +166,44 @@ namespace Platuva.CameraControl
 
         void ApplyPose()
         {
+            // The point looked at sits on top of the tiles, not at the foot of a mountain
+            var target = new Vector3(focus.x, groundY, focus.z);
             Vector2 offset = Bezier(closeOffset, controlOffset, farOffset, zoom);
-            transform.position = focus + Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, offset.y, -offset.x);
-            transform.LookAt(focus);
+            var position = target + Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, offset.y, -offset.x);
+
+            // Never inside the tiles: at least groundClearance above the highest tile under the camera
+            float floor = GroundUnder(position) + groundClearance;
+            if (position.y < floor) position.y = floor;
+
+            transform.position = position;
+            transform.LookAt(target);
             transform.position += shakeOffset;
+        }
+
+        // World height of the top of the tiles at that point (the ground or the sea where there is no tile)
+        float GroundAt(Vector3 world)
+        {
+            if (!board) return 0f;
+            var local = board.transform.InverseTransformPoint(world);
+            var hex = Hex.FromPosition(local, board.HexSize);
+            if (!board.Contains(hex)) return board.transform.position.y;
+            return board.transform.TransformPoint(board.SurfacePoint(hex)).y;
+        }
+
+        // Highest tile under the camera and around it, so the camera does not clip the edge of a taller stack
+        float GroundUnder(Vector3 world)
+        {
+            if (!board) return 0f;
+            var local = board.transform.InverseTransformPoint(world);
+            var center = Hex.FromPosition(local, board.HexSize);
+            float highest = float.MinValue;
+            for (int i = -1; i < Hex.Directions.Length; i++)
+            {
+                var hex = i < 0 ? center : center + Hex.Directions[i];
+                float y = board.Contains(hex) ? board.transform.TransformPoint(board.SurfacePoint(hex)).y : board.transform.position.y;
+                highest = Mathf.Max(highest, y);
+            }
+            return highest;
         }
 
         static Vector2 Bezier(Vector2 a, Vector2 b, Vector2 c, float t)

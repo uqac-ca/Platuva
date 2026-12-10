@@ -143,8 +143,11 @@ namespace Platuva.UI
             UiKit.Switch(screen, () => Screen.fullScreen, on => Screen.fullScreen = on);
             var borders = UiKit.SettingRow(page, "Contours des tuiles", out _);
             UiKit.Switch(borders, () => GameSettings.TileBorders, on => GameSettings.TileBorders = on);
+            var grid = UiKit.SettingRow(page, "Quadrillage du plateau", out _);
+            UiKit.Switch(grid, () => GameSettings.BoardGrid, on => GameSettings.BoardGrid = on);
             Note(page, "Une qualité plus basse rend le jeu plus fluide sur les petites machines (ombres, anticrénelage, textures).\n" +
-                       "Contours des tuiles : sur la carte des hauteurs (Tab), un trait autour de chaque tuile pour voir sa forme.");
+                       "Contours des tuiles : sur la carte des hauteurs (Tab), un trait autour de chaque tuile pour voir sa forme.\n" +
+                       "Quadrillage : les lignes entre les cases sur le sol de l'île.");
         }
 
         static string QualityName(int index)
@@ -193,7 +196,8 @@ namespace Platuva.UI
         {
             Heading(page, "Clavier et souris");
             var table = UiKit.Node("Table", page);
-            UiKit.Size(table, -1f, 360f);
+            // One line of 38 + 2 of spacing per control
+            UiKit.Size(table, -1f, 40f * Controls.Length);
             var layout = table.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 2f;
             layout.childControlWidth = layout.childControlHeight = true;
@@ -210,7 +214,11 @@ namespace Platuva.UI
                 KeyBindings.FollowLayout = on;
                 RefreshControls(keys);
             });
-            Note(page, "Activé : les touches suivent leur place sur ton clavier (ZQSD en AZERTY). Désactivé : WASD, Q / E.");
+            var smooth = UiKit.SettingRow(page, "Rotation fluide de la vue", out var smoothName);
+            UiKit.Size(smoothName, 420f);
+            UiKit.Switch(smooth, () => GameSettings.SmoothRotation, on => GameSettings.SmoothRotation = on);
+            Note(page, "Activé : les touches suivent leur place sur ton clavier (ZQSD en AZERTY). Désactivé : WASD, Q / E.\n" +
+                       "Rotation fluide : la vue tourne tant que la touche est maintenue, sinon par crans de 45°.");
         }
 
         static readonly (string action, Func<string> keys)[] Controls =
@@ -222,6 +230,7 @@ namespace Platuva.UI
             ("Tourner la tuile", () => "R  ou  clic droit"),
             ("Choisir la construction", () => "1  2  3"),
             ("Poser une seule hutte", () => "Maj maintenue"),
+            ("Changer de tuile (tuiles à 2 cases)", () => "C"),
             ("Carte des hauteurs", HeatKey),
             ("Menu pause", () => "Échap"),
         };
