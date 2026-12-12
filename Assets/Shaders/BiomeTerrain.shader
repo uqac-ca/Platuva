@@ -27,6 +27,8 @@ Shader "Platuva/BiomeTerrain"
         _LavaCrust ("Lava crust", Color) = (0.09, 0.04, 0.03, 1)
         _LavaPoolGlow ("Lava pool glow", Range(0, 8)) = 3.2
         _LavaFlow ("Lava flow speed", Float) = 0.12
+        _HatchSpacing ("Height map: volcano hatching spacing", Float) = 0.16
+        _HatchDarkness ("Height map: volcano hatching darkness", Range(0, 1)) = 0.6
     }
     SubShader
     {
@@ -47,6 +49,7 @@ Shader "Platuva/BiomeTerrain"
         fixed4 _WaterTint;
         fixed4 _LavaHot, _LavaCool, _LavaCrust;
         float _LavaPoolGlow, _LavaFlow;
+        float _HatchSpacing, _HatchDarkness;
         // Set by Tile.Heatmap
         float _PlatuvaHeatmap;
         fixed4 _PlatuvaHeat0, _PlatuvaHeat1, _PlatuvaHeat2, _PlatuvaHeat3, _PlatuvaHeat4, _PlatuvaHeat5;
@@ -244,6 +247,16 @@ Shader "Platuva/BiomeTerrain"
                 float4 heat[6] = { _PlatuvaHeat0, _PlatuvaHeat1, _PlatuvaHeat2, _PlatuvaHeat3, _PlatuvaHeat4, _PlatuvaHeat5 };
                 int level = clamp((int)(IN.water.z + 0.5) - 1, 0, 5);
                 o.Albedo = heat[level].rgb;
+                // Volcano hexes are hatched (biome 0 is the volcano, see BiomeSet.IndexOf): told apart without color
+                float volcano = smoothstep(0.42, 0.6, IN.weightsA.x);
+                if (volcano > 0.001)
+                {
+                    float u = (wp.x + wp.z) * 0.70710678 / _HatchSpacing;
+                    float aa = fwidth(u) * 0.75 + 1e-4;
+                    float d = abs(frac(u) - 0.5);
+                    float hatch = 1 - smoothstep(0.2 - aa, 0.2 + aa, d);
+                    o.Albedo *= 1 - hatch * volcano * _HatchDarkness;
+                }
                 o.Emission = 0;
                 o.Smoothness = 0.15;
                 o.Occlusion = lerp(0.8, 1.0, saturate(height * 1.4));

@@ -94,7 +94,8 @@ namespace Platuva.CameraControl
         void HandleZoom()
         {
             float scroll = Input.mouseScrollDelta.y;
-            if (scroll == 0f) return;
+            // Scrolling a panel (history, chat) does not zoom
+            if (scroll == 0f || Hud.PointerOverUi) return;
 
             zoomFrom = zoom;
             // Smaller steps when close, where a small change already moves the camera a lot
