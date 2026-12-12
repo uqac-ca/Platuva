@@ -5,8 +5,10 @@ namespace Platuva.Menu
 {
     // Open sea under a sky, behind everything for the whole session
     // Menu: the camera rocks just above the water facing a low sun, the sea is sharp
-    // Game: the camera flies up to the map view, the sea sinks under the island with calmer waves and goes out of focus
-    // A second camera draws only the sea and sky (Backdrop layer) and blurs it, the main camera draws the board on top
+    // Game: the camera flies up to the map view, the sea settles just under the tiles with calmer waves
+    // A second camera draws only the sky (Backdrop layer) and blurs it. The main camera draws the sea with the board,
+    // depth tested, so what lies under the waterline is hidden by the water (the sea used to be drawn behind everything
+    // and let the bottom of the tiles show through)
     public class MenuBackdrop : MonoBehaviour
     {
         const string BackdropLayer = "Backdrop";
@@ -30,9 +32,9 @@ namespace Platuva.Menu
         [SerializeField] float sway = 6f;
 
         [Header("In game")]
-        [Tooltip("Under the board ground so waves never come through")]
-        [SerializeField] float gameSeaLevel = -0.65f;
-        [SerializeField] float gameWaveScale = 0.4f;
+        [Tooltip("Just under the foot of the tiles, must match Board")]
+        [SerializeField] float gameSeaLevel = -0.12f;
+        [SerializeField] float gameWaveScale = 0.1f;
         [SerializeField, Range(0f, 1f)] float gameBlur = 1f;
 
         [Header("Transition")]
@@ -66,6 +68,9 @@ namespace Platuva.Menu
 
         void SetUpCameras()
         {
+            // The sea reads it for the foam and the shallow water around the tiles
+            if (cam) cam.depthTextureMode |= DepthTextureMode.Depth;
+
             int layer = LayerMask.NameToLayer(BackdropLayer);
             if (!cam || layer < 0)
             {
@@ -73,8 +78,6 @@ namespace Platuva.Menu
                 if (cam) cam.clearFlags = CameraClearFlags.Skybox;
                 return;
             }
-
-            if (ocean) ocean.gameObject.layer = layer;
 
             var go = new GameObject("BackdropCamera");
             go.transform.SetParent(transform, false);

@@ -605,6 +605,14 @@ PrefabInstance:
       value: Board
       objectReference: {fileID: 0}
     - target: {fileID: 7183953026753874320, guid: 8253d3a6bc850744f8d67e3990ef95db, type: 3}
+      propertyPath: openSea
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 7183953026753874320, guid: 8253d3a6bc850744f8d67e3990ef95db, type: 3}
+      propertyPath: seaLevel
+      value: -0.12
+      objectReference: {fileID: 0}
+    - target: {fileID: 7183953026753874320, guid: 8253d3a6bc850744f8d67e3990ef95db, type: 3}
       propertyPath: islandMaterial
       value: 
       objectReference: {fileID: 2100000, guid: 1f8309fcd0abaac41940c9a8bae11840, type: 2}
@@ -667,8 +675,8 @@ MonoBehaviour:
   pitch: 4
   bob: 0.35
   sway: 6
-  gameSeaLevel: -0.65
-  gameWaveScale: 0.4
+  gameSeaLevel: -0.12
+  gameWaveScale: 0.1
   gameBlur: 1
   flyTime: 1.6
 --- !u!4 &1738475417
@@ -768,12 +776,15 @@ MonoBehaviour:
   biomes: {fileID: 11400000, guid: 6ab04d5163cc16c42b2071c88ce4c56e, type: 2}
   terrainMaterial: {fileID: 2100000, guid: 351b3e50d0cceba45b2e123852ae25b5, type: 2}
   resolution: 12
-  skirtDepth: 0.3
+  skirtDepth: 0.6
   waterMaterial: {fileID: 2100000, guid: b6765daaabfdedb43a394bcba7d0bedb, type: 2}
   waterDrop: 0.07
   lakeDepth: 0.32
   lakeReach: 1.2
   waterResolution: 16
+  craterDepth: 0.2
+  craterRadius: 0.42
+  lavaRadius: 0.27
   noiseScale: 0.35
   noiseAmplitude: 0.2
   octaves: 3
@@ -784,6 +795,9 @@ MonoBehaviour:
   coreRadius: 0.45
   levelBlend: 1.25
   textureBlend: 1.05
+  borderColor: {r: 0.03, g: 0.02, b: 0.02, a: 0.95}
+  borderWidth: 0.06
+  borderLift: 0.02
 --- !u!4 &2063482849
 Transform:
   m_ObjectHideFlags: 0
@@ -818,6 +832,7 @@ GameObject:
   - component: {fileID: 2104554266}
   - component: {fileID: 2104554267}
   - component: {fileID: 2104554268}
+  - component: {fileID: 2104554269}
   m_Layer: 0
   m_Name: Game
   m_TagString: Untagged
@@ -884,6 +899,8 @@ MonoBehaviour:
   ghostHover: 0.15
   validColor: {r: 0.2, g: 1, b: 0.3, a: 0.6}
   invalidColor: {r: 1, g: 0.15, b: 0.15, a: 0.6}
+  validTint: 0.3
+  invalidTint: 0.6
 --- !u!114 &2104554261
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -901,6 +918,7 @@ MonoBehaviour:
   cam: {fileID: 0}
   ghostMaterial: {fileID: 2100000, guid: f761f509a890b5541867af835a32dc1f, type: 2}
   ghostAlpha: 0.85
+  validColor: {r: 0.25, g: 1, b: 0.35, a: 0.8}
   invalidColor: {r: 1, g: 0.15, b: 0.15, a: 0.8}
 --- !u!114 &2104554262
 MonoBehaviour:
@@ -1023,6 +1041,21 @@ MonoBehaviour:
   intensityPerLevel: 0.05
   duration: 0.35
   frequency: 28
+--- !u!114 &2104554269
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2104554257}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5598d972adb085249b1ac6550cbf0beb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  board: {fileID: 1465925007}
+  duration: 0.75
+  startDepth: 0.7
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

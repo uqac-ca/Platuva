@@ -32,7 +32,8 @@ namespace Platuva.Terrain
 
         [Header("Mesh")]
         [SerializeField, Range(2, 24)] int resolution = 12;
-        [SerializeField] float skirtDepth = 0.3f;
+        [Tooltip("How far under the foot of the tiles their sides go, past the troughs of the waves")]
+        [SerializeField] float skirtDepth = 0.6f;
 
         [Header("Water")]
         [Tooltip("Water surface material, empty for no water")]
@@ -44,6 +45,14 @@ namespace Platuva.Terrain
         [Tooltip("Reach of a water cell in hex sizes, overlapping cells merge")]
         [SerializeField] float lakeReach = 1.2f;
         [SerializeField, Range(4, 28)] int waterResolution = 16;
+
+        [Header("Volcano")]
+        [Tooltip("Depth of the crater dug in the middle of a volcano hex")]
+        [SerializeField] float craterDepth = 0.2f;
+        [Tooltip("Radius of the crater, in hex sizes")]
+        [SerializeField] float craterRadius = 0.42f;
+        [Tooltip("Radius of the lava pool at the bottom of the crater, in hex sizes")]
+        [SerializeField] float lavaRadius = 0.27f;
 
         [Header("Global noise")]
         [SerializeField] float noiseScale = 0.35f;
@@ -104,7 +113,7 @@ namespace Platuva.Terrain
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Vector4> weightsA = new List<Vector4>();
         readonly List<Vector2> weightsB = new List<Vector2>();
-        // x water height, y lake influence, z cell level
+        // x water height, y lake influence, z cell level, w lava
         readonly List<Vector4> weightsC = new List<Vector4>();
         readonly List<Vector3> waterVerts = new List<Vector3>();
         readonly List<Vector3> waterNormals = new List<Vector3>();
@@ -257,7 +266,7 @@ namespace Platuva.Terrain
 
             borderVerts.Clear();
             borderTris.Clear();
-            var toLocal = border.renderer.transform.worldToLocalMatrix * board.transform.localToWorldMatrix;
+            var toLocal = ToLocal(border.renderer.transform);
             int n = resolution;
             // Scale towards the centre that moves an edge inwards by the line width
             float inset = 1f - borderWidth / Sqrt3Half;
@@ -350,7 +359,7 @@ namespace Platuva.Terrain
             weightsC.Clear();
             tris.Clear();
 
-            var toLocal = target.worldToLocalMatrix * board.transform.localToWorldMatrix;
+            var toLocal = ToLocal(target);
             int n = resolution;
 
             for (int side = 0; side < 6; side++)
@@ -456,7 +465,7 @@ namespace Platuva.Terrain
             waterDepths.Clear();
             tris.Clear();
 
-            var toLocal = target.worldToLocalMatrix * board.transform.localToWorldMatrix;
+            var toLocal = ToLocal(target);
             int n = waterResolution;
 
             for (int side = 0; side < 6; side++)
@@ -503,6 +512,12 @@ namespace Platuva.Terrain
             mesh.bounds = bounds;
         }
 
+        // Board space to the local space of a part of a tile, as it will be at rest:
+        // a tile rising out of the sea (TileEmerge) gets the meshes of its final place
+        Matrix4x4 ToLocal(Transform target) =>
+            target.worldToLocalMatrix * Matrix4x4.Translate(TileEmerge.WorldOffset(target, board.transform))
+                                      * board.transform.localToWorldMatrix;
+
         // Skip triangles on dry ground
         void AddWaterTri(int a, int b, int c)
         {
@@ -540,7 +555,7 @@ namespace Platuva.Terrain
 
             float mask = Lake(p, out float surface);
             // The mask fades the water effects on the ground
-            weightsC.Add(new Vector4(surface, mask, coreLevel, 0f));
+            weightsC.Add(new Vector4(surface, mask, coreLevel, Lava(p)));
         }
 
         // Ground with the lake basins carved in
@@ -634,9 +649,16 @@ namespace Platuva.Terrain
             var local = coreRotation * new Vector2(p.x - coreCenter.x, p.z - coreCenter.z);
             var uv = (Vector2)local / (2f * board.HexSize) + new Vector2(0.5f, 0.5f);
             float shape = (coreBiome.heightOffset + coreBiome.SampleHeight(uv)) * LevelMultiplier(coreLevel);
+            // A bowl in the top of the cone, the lava pool lies at its bottom
+            if (IsVolcano) shape -= craterDepth * (1f - Smooth(lavaRadius * 0.5f, craterRadius, Distance(p, coreCenter)));
             float core = coreLevel * board.TileHeight + shape + noise * relief * coreBiome.noiseMultiplier;
             return Mathf.Lerp(global, core, mask);
         }
+
+        bool IsVolcano => coreBiome && coreBiome == biomes.volcano;
+
+        // Lava pool in the crater of a volcano cell: 1 inside, fading out at its rim
+        float Lava(Vector3 p) => IsVolcano ? 1f - Smooth(lavaRadius * 0.7f, lavaRadius, Distance(p, coreCenter)) : 0f;
 
         Vector3 Normal(Vector3 p)
         {

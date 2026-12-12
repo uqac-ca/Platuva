@@ -26,11 +26,15 @@ namespace Platuva.Map
         [Tooltip("The first tile covers this hex")]
         [SerializeField] Color centerColor = new Color(0.93f, 0.76f, 0.28f);
 
+        [Header("Open sea")]
+        [Tooltip("No ground: the tiles rise out of the sea, the grid and the center hex are drawn on the water (Platuva/Ocean)")]
+        [SerializeField] bool openSea;
+
         [Header("Island")]
-        [Tooltip("Platuva/IslandGround material: the board stands on a small island with beaches. Empty for the old flat hex ground")]
+        [Tooltip("Not used on the open sea. Platuva/IslandGround material: the board stands on a small island with beaches. Empty for the old flat hex ground")]
         [SerializeField] Material islandMaterial;
-        [Tooltip("Where the sea is in game, must match MenuBackdrop")]
-        [SerializeField] float seaLevel = -0.65f;
+        [Tooltip("Where the sea is in game, must match MenuBackdrop. The tiles rise from under it")]
+        [SerializeField] float seaLevel = -0.12f;
         [Tooltip("How far the island mesh goes past its shore, the rest is under the sea")]
         [SerializeField] float islandReach = 8f;
         [SerializeField] float islandStep = 0.45f;
@@ -57,22 +61,50 @@ namespace Platuva.Map
         public float WorldRadius => radius * hexSize * 1.7320508f;
         public IReadOnlyDictionary<Hex, Cell> Cells => cells;
 
+        public float SeaLevel => seaLevel;
+        public bool OpenSea => openSea;
+
+        // Read by Platuva/Ocean to draw the board on the water: x hex size, y radius in cells, z line width, w on
+        static readonly int SeaGridId = Shader.PropertyToID("_PlatuvaSeaGrid");
+        // xz board center, w on
+        static readonly int SeaCenterId = Shader.PropertyToID("_PlatuvaSeaCenter");
+        static readonly int SeaCenterColorId = Shader.PropertyToID("_PlatuvaSeaCenterColor");
+
         // The grid lines of the ground, shown or hidden with the BoardGrid option
         Material islandInstance;
         GameObject flatGrid;
 
         void Awake()
         {
-            if (groundMaterial) BuildGround();
+            if (openSea) ApplySeaBoard();
+            else if (groundMaterial) BuildGround();
             ApplyGridOption();
         }
 
         void OnEnable() => Platuva.Core.GameSettings.Changed += ApplyGridOption;
         void OnDisable() => Platuva.Core.GameSettings.Changed -= ApplyGridOption;
 
+        // The menu sea has no board on it
+        void OnDestroy()
+        {
+            if (!openSea) return;
+            Shader.SetGlobalVector(SeaGridId, Vector4.zero);
+            Shader.SetGlobalVector(SeaCenterId, Vector4.zero);
+        }
+
+        // The sea shader draws the grid and the first hex: nothing to build
+        void ApplySeaBoard()
+        {
+            var p = transform.position;
+            Shader.SetGlobalVector(SeaCenterId, new Vector4(p.x, 0f, p.z, 1f));
+            Shader.SetGlobalColor(SeaCenterColorId, centerColor);
+        }
+
         void ApplyGridOption()
         {
             bool show = Platuva.Core.GameSettings.BoardGrid;
+            if (openSea)
+                Shader.SetGlobalVector(SeaGridId, new Vector4(hexSize, radius, gridLineWidth * 1.4f, show ? 1f : 0f));
             // Negative width: the shader draws no line at all (0 still leaves a hairline of antialiasing)
             if (islandInstance) islandInstance.SetFloat("_LineWidth", show ? gridLineWidth * 1.4f : -1f);
             if (flatGrid) flatGrid.SetActive(show);
