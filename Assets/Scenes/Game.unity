@@ -798,6 +798,7 @@ MonoBehaviour:
   borderColor: {r: 0.03, g: 0.02, b: 0.02, a: 0.95}
   borderWidth: 0.06
   borderLift: 0.02
+  borderSmoothing: 2
 --- !u!4 &2063482849
 Transform:
   m_ObjectHideFlags: 0
