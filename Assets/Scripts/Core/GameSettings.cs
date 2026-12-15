@@ -43,6 +43,20 @@ namespace Platuva.Core
             set => SetBool("TileBorders", value);
         }
 
+        // Lines between the hexes on the ground of the board (on by default)
+        public static bool BoardGrid
+        {
+            get => GetBool("BoardGrid", true);
+            set => SetBool("BoardGrid", value);
+        }
+
+        // Camera: the turn keys turn the view smoothly while held (on), or by 45 degree steps per press (off, default)
+        public static bool SmoothRotation
+        {
+            get => GetBool("SmoothRotation", false);
+            set => SetBool("SmoothRotation", value);
+        }
+
         // Accessibility: an icon on each terrain and on each player's buildings and shield, not only colors
         public static bool ColorblindIcons
         {

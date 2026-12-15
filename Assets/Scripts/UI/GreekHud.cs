@@ -825,7 +825,7 @@ namespace Platuva.UI
             { "Meadow", "Prairie" }, { "Grass", "Prairie" }, { "Grassland", "Prairie" }, { "Mountain", "Montagne" }, { "Water", "Eau" }
         };
 
-        static string Named(Biome biome)
+        internal static string Named(Biome biome)
         {
             string name = BiomeNames.TryGetValue(biome.name, out var french) ? french : biome.name;
             var c = biome.color;

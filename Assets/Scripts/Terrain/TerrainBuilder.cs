@@ -32,7 +32,8 @@ namespace Platuva.Terrain
 
         [Header("Mesh")]
         [SerializeField, Range(2, 24)] int resolution = 12;
-        [SerializeField] float skirtDepth = 0.3f;
+        [Tooltip("How far under the foot of the tiles their sides go, past the troughs of the waves")]
+        [SerializeField] float skirtDepth = 0.6f;
 
         [Header("Water")]
         [Tooltip("Water surface material, empty for no water")]
@@ -44,6 +45,14 @@ namespace Platuva.Terrain
         [Tooltip("Reach of a water cell in hex sizes, overlapping cells merge")]
         [SerializeField] float lakeReach = 1.2f;
         [SerializeField, Range(4, 28)] int waterResolution = 16;
+
+        [Header("Volcano")]
+        [Tooltip("Depth of the crater dug in the middle of a volcano hex")]
+        [SerializeField] float craterDepth = 0.2f;
+        [Tooltip("Radius of the crater, in hex sizes")]
+        [SerializeField] float craterRadius = 0.42f;
+        [Tooltip("Radius of the lava pool at the bottom of the crater, in hex sizes")]
+        [SerializeField] float lavaRadius = 0.27f;
 
         [Header("Global noise")]
         [SerializeField] float noiseScale = 0.35f;
@@ -67,6 +76,8 @@ namespace Platuva.Terrain
         [SerializeField] float borderWidth = 0.06f;
         [Tooltip("Height of the line over the ground, against z-fighting")]
         [SerializeField] float borderLift = 0.02f;
+        [Tooltip("Rounding passes on the corners of the tile outlines, 0 for sharp hex corners")]
+        [SerializeField, Range(0, 4)] int borderSmoothing = 2;
 
         class WaterEntry
         {
@@ -77,8 +88,12 @@ namespace Platuva.Terrain
         readonly Dictionary<Hex, (MeshRenderer renderer, Mesh mesh)> built = new Dictionary<Hex, (MeshRenderer, Mesh)>();
         readonly Dictionary<Hex, WaterEntry> waters = new Dictionary<Hex, WaterEntry>();
         readonly HashSet<Hex> dirty = new HashSet<Hex>();
-        // Tile border of each cell, a child of the cell mesh
-        readonly Dictionary<Hex, (MeshRenderer renderer, Mesh mesh)> borders = new Dictionary<Hex, (MeshRenderer, Mesh)>();
+        // Outline of each placed tile (by Board.Cell.TileIndex), a child of the tile
+        readonly Dictionary<int, (MeshRenderer renderer, Mesh mesh)> borders = new Dictionary<int, (MeshRenderer, Mesh)>();
+        readonly HashSet<int> dirtyTiles = new HashSet<int>();
+        readonly HashSet<int> liveTiles = new HashSet<int>();
+        readonly List<int> deadTiles = new List<int>();
+        readonly List<Hex> tileHexes = new List<Hex>();
         readonly List<Vector3> borderVerts = new List<Vector3>();
         readonly List<int> borderTris = new List<int>();
         Material borderMaterial;
@@ -99,15 +114,17 @@ namespace Platuva.Terrain
         int coreLevel;
         Biome coreBiome;
         Quaternion coreRotation;
+        // Cell the data above belongs to, so SurfaceAt does not prepare it again for every point
+        Hex preparedHex;
+        bool prepared;
         // Cell prepared by the last outside query (heights and paint under buildings, many points in a row)
         bool hasPrepared;
-        Hex preparedHex;
 
         readonly List<Vector3> verts = new List<Vector3>();
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Vector4> weightsA = new List<Vector4>();
         readonly List<Vector2> weightsB = new List<Vector2>();
-        // x water height, y lake influence, z cell level
+        // x water height, y lake influence, z cell level, w lava
         readonly List<Vector4> weightsC = new List<Vector4>();
         readonly List<Vector3> waterVerts = new List<Vector3>();
         readonly List<Vector3> waterNormals = new List<Vector3>();
@@ -202,12 +219,14 @@ namespace Platuva.Terrain
             hasPrepared = false;
             var rng = new System.Random(seed);
             noiseOffset = new Vector2(rng.Next(1000, 5000), rng.Next(1000, 5000));
+            prepared = false;
             foreach (var hex in board.Cells.Keys) dirty.Add(hex);
         }
 
         void OnChanged(Hex[] cells)
         {
             hasPrepared = false;
+            prepared = false;
             foreach (var cell in cells)
             {
                 dirty.Add(cell);
@@ -228,7 +247,9 @@ namespace Platuva.Terrain
             built.Clear();
             waters.Clear();
             borders.Clear();
+            dirtyTiles.Clear();
             dirty.Clear();
+            prepared = false;
         }
 
         void LateUpdate()
@@ -237,8 +258,13 @@ namespace Platuva.Terrain
             if (dirty.Count == 0) return;
 
             foreach (var hex in dirty)
-                if (board.TryGetCell(hex, out var cell)) Build(hex, cell);
+            {
+                if (!board.TryGetCell(hex, out var cell)) continue;
+                Build(hex, cell);
+                dirtyTiles.Add(cell.TileIndex);
+            }
             dirty.Clear();
+            BuildBorders();
         }
 
         // One slice per biome, same size and format
@@ -275,22 +301,54 @@ namespace Platuva.Terrain
             Prepare(hex, cell);
             Fill(entry.mesh, entry.renderer.transform);
             BuildWater(hex, entry.renderer);
-            BuildBorder(hex, cell, entry.renderer);
         }
 
         // ---------------------------------------------------------------- tile borders
 
         // Shown on the height map only (Tab).
-        // A ribbon on the ground along the edges of the cell that are edges of its tile: towards the sea,
-        // an empty cell or a hex of another tile. The cell on the other side draws its half, so the line is centred.
-        // Rebuilt with the cell, so it follows the ground when the neighbours change
-        void BuildBorder(Hex hex, Board.Cell cell, MeshRenderer owner)
+        // A ribbon on the ground along the outline of each tile: towards the sea, an empty cell or another tile.
+        // The tile on the other side draws its half, so the line is centred. The corners are rounded (HexOutline)
+        // and the line follows the ground. Rebuilt for the tiles of the rebuilt cells
+        void BuildBorders()
         {
-            if (!borders.TryGetValue(hex, out var border) || !border.renderer || border.renderer.transform.parent != owner.transform)
+            liveTiles.Clear();
+            foreach (var cell in board.Cells.Values) liveTiles.Add(cell.TileIndex);
+
+            // Tiles now fully covered lose their outline
+            deadTiles.Clear();
+            foreach (var index in borders.Keys)
+                if (!liveTiles.Contains(index)) deadTiles.Add(index);
+            foreach (var index in deadTiles)
             {
+                var border = borders[index];
+                if (border.renderer) Destroy(border.renderer.gameObject);
+                if (border.mesh) Destroy(border.mesh);
+                borders.Remove(index);
+            }
+
+            foreach (var index in dirtyTiles)
+                if (liveTiles.Contains(index)) BuildBorder(index);
+            dirtyTiles.Clear();
+        }
+
+        void BuildBorder(int tileIndex)
+        {
+            tileHexes.Clear();
+            Transform owner = null;
+            foreach (var pair in board.Cells)
+            {
+                if (pair.Value.TileIndex != tileIndex) continue;
+                tileHexes.Add(pair.Key);
+                if (!owner && pair.Value.Renderer) owner = pair.Value.Renderer.transform.parent;
+            }
+            if (tileHexes.Count == 0 || !owner) return;
+
+            if (!borders.TryGetValue(tileIndex, out var border) || !border.renderer || border.renderer.transform.parent != owner)
+            {
+                if (border.renderer) Destroy(border.renderer.gameObject);
                 if (border.mesh) Destroy(border.mesh);
                 var go = new GameObject("TileBorder");
-                go.transform.SetParent(owner.transform, false);
+                go.transform.SetParent(owner, false);
                 var mesh = new Mesh { name = "TileBorder" };
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = go.AddComponent<MeshRenderer>();
@@ -298,57 +356,48 @@ namespace Platuva.Terrain
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
                 renderer.receiveShadows = false;
                 border = (renderer, mesh);
-                borders[hex] = border;
+                borders[tileIndex] = border;
             }
             border.renderer.enabled = BordersVisible;
 
             borderVerts.Clear();
             borderTris.Clear();
-            var toLocal = border.renderer.transform.worldToLocalMatrix * board.transform.localToWorldMatrix;
-            int n = resolution;
-            // Scale towards the centre that moves an edge inwards by the line width
-            float inset = 1f - borderWidth / Sqrt3Half;
-
-            for (int side = 0; side < 6; side++)
-            {
-                // Same neighbour numbering as the skirt in Fill
-                var neighbor = hex + Hex.Directions[(5 - side) % 6];
-                if (board.TryGetCell(neighbor, out var other) && other.TileIndex == cell.TileIndex) continue;
-
-                Vector3 a = HexMesh.Corner(board.HexSize, side);
-                Vector3 b = HexMesh.Corner(board.HexSize, side + 1);
-                int start = borderVerts.Count;
-                for (int s = 0; s <= n; s++)
-                {
-                    var edge = Vector3.Lerp(a, b, (float)s / n);
-                    AddBorderVertex(coreCenter + edge, toLocal);
-                    AddBorderVertex(coreCenter + edge * inset, toLocal);
-                }
-                for (int s = 0; s < n; s++)
-                {
-                    int top = start + s * 2;
-                    borderTris.Add(top);
-                    borderTris.Add(top + 2);
-                    borderTris.Add(top + 3);
-                    borderTris.Add(top);
-                    borderTris.Add(top + 3);
-                    borderTris.Add(top + 1);
-                }
-            }
+            float size = board.HexSize;
+            var loops = HexOutline.Loops(tileHexes, size, borderSmoothing, size / resolution);
+            HexOutline.Ribbon(loops, borderWidth * size, borderLift, p => SurfaceAt(p, tileHexes),
+                ToLocal(border.renderer.transform), borderVerts, borderTris);
 
             border.mesh.Clear();
+            border.mesh.indexFormat = borderVerts.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             border.mesh.SetVertices(borderVerts);
             border.mesh.SetTriangles(borderTris, 0);
             border.mesh.RecalculateBounds();
         }
 
-        // On the ground, or on the water surface where a lake covers it
-        void AddBorderVertex(Vector3 p, Matrix4x4 toLocal)
+        // Ground under a point of the board plane (x, z), or the lake surface over it. Points off the placed cells
+        // (a rounded corner reaching over the sea) take the nearest hex of the group.
+        // Used for the tile outlines and the village outlines of the height map
+        public float SurfaceAt(Vector2 point, IList<Hex> group)
         {
+            var p = new Vector3(point.x, 0f, point.y);
+            var hex = Hex.FromPosition(p, board.HexSize);
+            if (!board.Cells.ContainsKey(hex) && group != null && group.Count > 0)
+            {
+                float best = float.MaxValue;
+                foreach (var candidate in group)
+                {
+                    float d = (candidate.ToPosition(board.HexSize) - p).sqrMagnitude;
+                    if (d >= best) continue;
+                    best = d;
+                    hex = candidate;
+                }
+            }
+            if (!board.TryGetCell(hex, out var cell)) return 0f;
+            if (!prepared || !preparedHex.Equals(hex)) Prepare(hex, cell);
+
             float height = Height(p);
             if (Lake(p, out float surface) > 0.05f) height = Mathf.Max(height, surface);
-            p.y = height + borderLift;
-            borderVerts.Add(toLocal.MultiplyPoint3x4(p));
+            return height;
         }
 
         static bool BordersVisible => Tile.Heatmap && GameSettings.TileBorders;
@@ -363,6 +412,8 @@ namespace Platuva.Terrain
         void Prepare(Hex hex, Board.Cell cell)
         {
             hasPrepared = false;
+            preparedHex = hex;
+            prepared = true;
             coreCenter = board.ToLocal(hex, 0);
             coreLevel = cell.Level;
             coreBiome = cell.Biome;
@@ -398,7 +449,7 @@ namespace Platuva.Terrain
             weightsC.Clear();
             tris.Clear();
 
-            var toLocal = target.worldToLocalMatrix * board.transform.localToWorldMatrix;
+            var toLocal = ToLocal(target);
             int n = resolution;
 
             for (int side = 0; side < 6; side++)
@@ -504,7 +555,7 @@ namespace Platuva.Terrain
             waterDepths.Clear();
             tris.Clear();
 
-            var toLocal = target.worldToLocalMatrix * board.transform.localToWorldMatrix;
+            var toLocal = ToLocal(target);
             int n = waterResolution;
 
             for (int side = 0; side < 6; side++)
@@ -551,6 +602,12 @@ namespace Platuva.Terrain
             mesh.bounds = bounds;
         }
 
+        // Board space to the local space of a part of a tile, as it will be at rest:
+        // a tile rising out of the sea (TileEmerge) gets the meshes of its final place
+        Matrix4x4 ToLocal(Transform target) =>
+            target.worldToLocalMatrix * Matrix4x4.Translate(TileEmerge.WorldOffset(target, board.transform))
+                                      * board.transform.localToWorldMatrix;
+
         // Skip triangles on dry ground
         void AddWaterTri(int a, int b, int c)
         {
@@ -593,7 +650,7 @@ namespace Platuva.Terrain
 
             float mask = Lake(p, out float surface);
             // The mask fades the water effects on the ground
-            water.Add(new Vector4(surface, mask, coreLevel, 0f));
+            water.Add(new Vector4(surface, mask, coreLevel, Lava(p)));
         }
 
         // Ground with the lake basins carved in
@@ -687,9 +744,16 @@ namespace Platuva.Terrain
             var local = coreRotation * new Vector2(p.x - coreCenter.x, p.z - coreCenter.z);
             var uv = (Vector2)local / (2f * board.HexSize) + new Vector2(0.5f, 0.5f);
             float shape = (coreBiome.heightOffset + coreBiome.SampleHeight(uv)) * LevelMultiplier(coreLevel);
+            // A bowl in the top of the cone, the lava pool lies at its bottom
+            if (IsVolcano) shape -= craterDepth * (1f - Smooth(lavaRadius * 0.5f, craterRadius, Distance(p, coreCenter)));
             float core = coreLevel * board.TileHeight + shape + noise * relief * coreBiome.noiseMultiplier;
             return Mathf.Lerp(global, core, mask);
         }
+
+        bool IsVolcano => coreBiome && coreBiome == biomes.volcano;
+
+        // Lava pool in the crater of a volcano cell: 1 inside, fading out at its rim
+        float Lava(Vector3 p) => IsVolcano ? 1f - Smooth(lavaRadius * 0.7f, lavaRadius, Distance(p, coreCenter)) : 0f;
 
         Vector3 Normal(Vector3 p)
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Platuva.CameraControl;
 using Platuva.Core;
 using Platuva.Map;
+using Platuva.Menu;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -94,13 +95,29 @@ namespace Platuva.UI
                 value.text = VolumeText();
             });
             value.text = VolumeText();
+            VolumeRow(page, "Musique", () => VolumesAudio.Musique, v => VolumesAudio.Musique = v);
+            VolumeRow(page, "Effets sonores", () => VolumesAudio.Effets, v => VolumesAudio.Effets = v);
             var mute = UiKit.SettingRow(page, "Couper le son", out _);
             UiKit.Switch(mute, () => GameSettings.Volume <= 0f, on =>
             {
                 GameSettings.Volume = on ? 0f : 0.8f;
                 value.text = VolumeText();
             });
-            Note(page, "Règle le volume de tout le jeu : minuteur, constructions, éruptions et menus.");
+            Note(page, "Volume général : tout le son du jeu. Musique : la musique du menu.\n" +
+                       "Effets sonores : minuteur, constructions, éruptions et boutons.");
+        }
+
+        // Musique et Effets sonores : même affichage que le volume général (de 0 à 100 %, par pas de 10 %)
+        static void VolumeRow(Transform page, string name, Func<float> get, Action<float> set)
+        {
+            var row = UiKit.SettingRow(page, name, out _);
+            Text value = null;
+            value = UiKit.Stepper(row, step =>
+            {
+                set(Mathf.Clamp01(Mathf.Round(get() * 10f + step) / 10f));
+                value.text = VolumesAudio.Texte(get());
+            });
+            value.text = VolumesAudio.Texte(get());
         }
 
         static string VolumeText()
@@ -126,8 +143,11 @@ namespace Platuva.UI
             UiKit.Switch(screen, () => Screen.fullScreen, on => Screen.fullScreen = on);
             var borders = UiKit.SettingRow(page, "Contours des tuiles", out _);
             UiKit.Switch(borders, () => GameSettings.TileBorders, on => GameSettings.TileBorders = on);
+            var grid = UiKit.SettingRow(page, "Quadrillage du plateau", out _);
+            UiKit.Switch(grid, () => GameSettings.BoardGrid, on => GameSettings.BoardGrid = on);
             Note(page, "Une qualité plus basse rend le jeu plus fluide sur les petites machines (ombres, anticrénelage, textures).\n" +
-                       "Contours des tuiles : sur la carte des hauteurs (Tab), un trait autour de chaque tuile pour voir sa forme.");
+                       "Contours des tuiles : sur la carte des hauteurs (Tab), un trait autour de chaque tuile pour voir sa forme.\n" +
+                       "Quadrillage : les lignes entre les cases sur le sol de l'île.");
         }
 
         static string QualityName(int index)
@@ -176,7 +196,8 @@ namespace Platuva.UI
         {
             Heading(page, "Clavier et souris");
             var table = UiKit.Node("Table", page);
-            UiKit.Size(table, -1f, 360f);
+            // One line of 38 + 2 of spacing per control
+            UiKit.Size(table, -1f, 40f * Controls.Length);
             var layout = table.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 2f;
             layout.childControlWidth = layout.childControlHeight = true;
@@ -193,7 +214,11 @@ namespace Platuva.UI
                 KeyBindings.FollowLayout = on;
                 RefreshControls(keys);
             });
-            Note(page, "Activé : les touches suivent leur place sur ton clavier (ZQSD en AZERTY). Désactivé : WASD, Q / E.");
+            var smooth = UiKit.SettingRow(page, "Rotation fluide de la vue", out var smoothName);
+            UiKit.Size(smoothName, 420f);
+            UiKit.Switch(smooth, () => GameSettings.SmoothRotation, on => GameSettings.SmoothRotation = on);
+            Note(page, "Activé : les touches suivent leur place sur ton clavier (ZQSD en AZERTY). Désactivé : WASD, Q / E.\n" +
+                       "Rotation fluide : la vue tourne tant que la touche est maintenue, sinon par crans de 45°.");
         }
 
         static readonly (string action, Func<string> keys)[] Controls =
@@ -205,6 +230,7 @@ namespace Platuva.UI
             ("Tourner la tuile", () => "R  ou  clic droit"),
             ("Choisir la construction", () => "1  2  3"),
             ("Poser une seule hutte", () => "Maj maintenue"),
+            ("Changer de tuile (tuiles à 2 cases)", () => "C"),
             ("Carte des hauteurs", HeatKey),
             ("Menu pause", () => "Échap"),
         };

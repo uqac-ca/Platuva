@@ -22,7 +22,11 @@ Material:
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _Ripples:
+        m_Texture: {fileID: 2800000, guid: 0ffac53b1a84e784ea00f3b799f66ff9, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _FadeEnd: 700
@@ -30,6 +34,10 @@ Material:
     - _FoamHeight: 0.45
     - _Glint: 2500
     - _GlintStrength: 3
+    - _RippleFade: 80
+    - _RippleStrength: 0.25
+    - _ShallowDepth: 0.6
+    - _ShoreFoam: 0.12
     - _WaveFade: 220
     - _WaveScale: 1
     - _WaveSpeed: 1
@@ -37,6 +45,8 @@ Material:
     - _CrestColor: {r: 0.04, g: 0.38, b: 0.46, a: 1}
     - _DeepColor: {r: 0.015, g: 0.11, b: 0.2, a: 1}
     - _FoamColor: {r: 0.92, g: 0.96, b: 1, a: 1}
+    - _GridColor: {r: 0.85, g: 0.95, b: 1, a: 0.2}
     - _HorizonColor: {r: 0.75, g: 0.82, b: 0.88, a: 1}
+    - _ShallowColor: {r: 0.12, g: 0.46, b: 0.48, a: 1}
     - _SkyColor: {r: 0.45, g: 0.6, b: 0.76, a: 1}
   m_BuildTextureStacks: []

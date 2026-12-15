@@ -119,6 +119,15 @@ namespace Platuva.Game
         // Why the game can't start, null when fine
         public string Problem { get; private set; }
 
+        // History of the game (HistoryPanel): cleared when the board is rebuilt from the log, then one record
+        // per move applied from it, so it always matches the log
+        public event System.Action HistoryCleared;
+        public event System.Action<MoveRecord> MoveRecorded;
+        public IReadOnlyList<MoveRecord> History => history;
+        readonly List<MoveRecord> history = new List<MoveRecord>();
+        // The move being put together: its tile, then its build, recorded once the move is in the log
+        MoveRecord pending;
+
         void Awake()
         {
             // Dev test from the main menu
@@ -289,6 +298,7 @@ namespace Platuva.Game
             Ranking.Clear();
             Stats.Reset(0);
             Problem = null;
+            ClearHistory();
             Current = Phase.NotStarted;
             nextReturnTry = 0f;
         }
@@ -308,6 +318,7 @@ namespace Platuva.Game
             nextTurnAt = 0f;
             ClearOverlay();
             reserve?.ClearTemporaryHold();
+            ClearHistory();
             Current = Phase.Waiting;
 
             // The board never starts empty: the first player builds the island against the start volcanoes
@@ -360,6 +371,7 @@ namespace Platuva.Game
                 if (wasReserve) reserve?.Consume(move.Player, reserveIndex);
                 else drawn++;
                 if (!buildDone) ApplyBuild(move, emitEffects: !skipTileEffects);
+                Record(move.Player);
                 applied++;
             }
 
@@ -391,11 +403,13 @@ namespace Platuva.Game
                 // that brought this move (see Sync), and the turn has already moved on (the host passed it)
                 left.Add(move.Player);
                 if (!settlements.Stocks[move.Player].Eliminated) settlements.Eliminate(move.Player);
+                pending = new MoveRecord { Type = MoveRecord.Kind.Left };
+                Record(move.Player);
                 return;
             }
             if (move.IsAuto)
             {
-                ApplyAutoMove(move);
+                if (ApplyAutoMove(move)) Record(move.Player);
                 return;
             }
             
@@ -420,6 +434,7 @@ namespace Platuva.Game
                 reserve.Consume(move.Player, move.ReserveIndex);
                 PlaceTwoHexTileWithEffects(move.Player, resEntry, move.Origin, move.Rotation, isReplay);
                 ApplyBuild(move, emitEffects: !isReplay);
+                Record(move.Player);
                 return;
             }
 
@@ -438,14 +453,48 @@ namespace Platuva.Game
             drawn++;
             PlaceTileWithEffects(move.Player, face, move.Origin, move.Rotation, isReplay, counts: !move.IsSetup);
             ApplyBuild(move, emitEffects: !isReplay);
+            Record(move.Player);
+        }
+
+        void ClearHistory()
+        {
+            history.Clear();
+            pending = default;
+            HistoryCleared?.Invoke();
+        }
+
+        void Record(int player)
+        {
+            pending.Player = player;
+            history.Add(pending);
+            MoveRecorded?.Invoke(pending);
+            pending = default;
+        }
+
+        void RecordBuild(int player, BuildMove build)
+        {
+            pending.HasBuild = true;
+            pending.Building = build.Type;
+            pending.Expand = build.Expand;
+            pending.BuildCount = settlements.TryResolve(player, build, out var targets) && targets != null ? targets.Count : 1;
         }
 
         void ApplyBuild(TurnMove move, bool emitEffects = true)
         {
             // Setup tile: nothing to build, and nobody is out
-            if (move.IsSetup) return;
-            if (!move.HasBuild) settlements.Eliminate(move.Player);
-            else if (!settlements.Apply(move.Player, move.Build)) Debug.LogWarning($"Build '{move}' refused");
+            if (move.IsSetup)
+            {
+                pending.Type = MoveRecord.Kind.Setup;
+                return;
+            }
+            if (!move.HasBuild)
+            {
+                settlements.Eliminate(move.Player);
+                pending.Eliminated = true;
+                return;
+            }
+            RecordBuild(move.Player, move.Build);
+            if (!settlements.Apply(move.Player, move.Build)) Debug.LogWarning($"Build '{move}' refused");
         }
 
         void PlaceTile(TileDeck.Face face, Hex origin, int rotation)
@@ -478,6 +527,11 @@ namespace Platuva.Game
                 Stats.TilePlaced(player);
                 foreach (var hut in crushed) Stats.HutsCrushed(player, hut.Building.Owner, hut.Building.Count);
             }
+            pending = new MoveRecord
+            {
+                HasTile = true, Eruption = isEruption, Level = level, HutsCrushed = crushed.Count,
+                TerrainA = biomes[face.TerrainA], TerrainB = biomes[face.TerrainB]
+            };
             
             if(crushed.Count > 0)
                 GameEffectsEvents.RaiseHutsCrushed(new HutsCrushedEvent(player, crushed, replay));
@@ -499,6 +553,11 @@ namespace Platuva.Game
             var cells = Tile.Cells(origin, rotation, tile.CellCount);
             int level = board .LevelAt(origin);
             Stats.TilePlaced(player);
+            pending = new MoveRecord
+            {
+                HasTile = true, TwoHex = true, Level = level,
+                TerrainA = biomes[entry.TerrainA], TerrainB = biomes[entry.TerrainB]
+            };
             GameEffectsEvents.RaiseTilePlaced(new TilePlacedEvent(player, origin, rotation, cells, level, isEruption: false, replay));
         }
         void EmitBuildingConstructed(int player, BuildMove build, bool replay)
@@ -658,17 +717,18 @@ namespace Platuva.Game
         }
 
         // "p@auto" from the log (sent by the host for a player who did not answer): resolved here the same way on every client
-        void ApplyAutoMove(TurnMove move)
+        // False when nothing was played
+        bool ApplyAutoMove(TurnMove move)
         {
             // A player already out only passes
-            if (move.Player >= settlements.PlayerCount || settlements.Stocks[move.Player].Eliminated) return;
+            if (move.Player >= settlements.PlayerCount || settlements.Stocks[move.Player].Eliminated) return false;
 
             if (deck.TryGet(drawn, out var face))
             {
                 if (!AutoTurn.TryChooseTile(board, rules, out var origin, out int rotation))
                 {
                     Debug.LogWarning($"Automatic turn of player {move.Player} found no tile pose");
-                    return;
+                    return false;
                 }
                 
                 drawn++;
@@ -687,7 +747,7 @@ namespace Platuva.Game
                 if (index < 0 || !reserve.TryGet(index, out var entry))
                 {
                     Debug.LogWarning($"Automatic turn of player {move.Player} : no tile left to play");
-                    return;
+                    return false;
                 }
 
                 var prefab = twoHexTilePrefab ? twoHexTilePrefab : tilePrefab;
@@ -696,7 +756,7 @@ namespace Platuva.Game
                         hasVolcano: false))
                 {
                     Debug.LogWarning($"Automatic turn of player {move.Player} found no pose for a 2-hex tile");
-                    return;
+                    return false;
                 }
                 
                 reserve.Consume(move.Player, index);
@@ -706,9 +766,15 @@ namespace Platuva.Game
             if (AutoTurn.TryChooseBuild(settlements, move.Player, out var build))
             {
                 if (!isReplay) EmitBuildingConstructed(move.Player, build, replay: false);
+                RecordBuild(move.Player, build);
                 settlements.Apply(move.Player, build);
             }
-            else settlements.Eliminate(move.Player);
+            else
+            {
+                settlements.Eliminate(move.Player);
+                pending.Eliminated = true;
+            }
+            return true;
         }
 
         void OnBuildChosen(BuildMove build)

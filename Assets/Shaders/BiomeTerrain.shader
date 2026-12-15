@@ -1,7 +1,8 @@
 // Biome terrain: up to 6 biomes blended by per vertex weights (uv1, uv2) and by height,
 // texture arrays sampled in world space. Steep ground keeps its own biome, projected triplanar so it does not
 // stretch: a tile reads as its type only (a volcano cone keeps its basalt and glow). Lava cracks glow.
-// uv3: x water height, y lake influence, z cell level. Water tints and wets the ground.
+// uv3: x water height, y lake influence, z cell level, w lava. Water tints and wets the ground.
+// Lava pools in the volcano craters: molten rock flowing under a cracked crust, glowing and pulsing.
 Shader "Platuva/BiomeTerrain"
 {
     Properties
@@ -21,6 +22,13 @@ Shader "Platuva/BiomeTerrain"
         _WaterTint ("Under water tint", Color) = (0.25, 0.62, 0.7, 1)
         _WaterAbsorb ("Under water absorption", Float) = 3.0
         _CausticsStrength ("Caustics strength", Range(0, 3)) = 1.2
+        _LavaHot ("Lava hot", Color) = (1, 0.78, 0.25, 1)
+        _LavaCool ("Lava cooler", Color) = (0.95, 0.22, 0.03, 1)
+        _LavaCrust ("Lava crust", Color) = (0.09, 0.04, 0.03, 1)
+        _LavaPoolGlow ("Lava pool glow", Range(0, 8)) = 3.2
+        _LavaFlow ("Lava flow speed", Float) = 0.12
+        _HatchSpacing ("Height map: volcano hatching spacing", Float) = 0.16
+        _HatchDarkness ("Height map: volcano hatching darkness", Range(0, 1)) = 0.6
     }
     SubShader
     {
@@ -39,6 +47,9 @@ Shader "Platuva/BiomeTerrain"
         float _CliffStart, _CliffEnd;
         float _LavaStrength, _WaterAbsorb, _CausticsStrength;
         fixed4 _WaterTint;
+        fixed4 _LavaHot, _LavaCool, _LavaCrust;
+        float _LavaPoolGlow, _LavaFlow;
+        float _HatchSpacing, _HatchDarkness;
         // Set by Tile.Heatmap
         float _PlatuvaHeatmap;
         fixed4 _PlatuvaHeat0, _PlatuvaHeat1, _PlatuvaHeat2, _PlatuvaHeat3, _PlatuvaHeat4, _PlatuvaHeat5;
@@ -205,12 +216,47 @@ Shader "Platuva/BiomeTerrain"
             o.Occlusion = lerp(0.6, 1.0, saturate(height * 1.4));
             o.Emission += albedo * emission * _LavaStrength;
 
+            // Lava pool at the bottom of a crater
+            float lavaMask = IN.water.w;
+            if (lavaMask > 0.001)
+            {
+                float t = _Time.y * _LavaFlow;
+                float2 lp = wp.xz * 7.0;
+                // Warped noise drifting two ways: slow churning of the molten rock
+                float2 warp = float2(valueNoise(lp * 0.5 + t * float2(1.3, 0.4)), valueNoise(lp * 0.5 + 5.2 - t * float2(0.5, 1.1)));
+                float heat = valueNoise(lp + warp * 2.5 - t * 2.0) * 0.6 + valueNoise(lp * 2.3 - warp * 1.5 + t * 3.0) * 0.4;
+                // Dark plates of crust floating on it, thinner where it is hottest
+                float crust = smoothstep(0.52, 0.68, valueNoise(lp * 1.4 + warp * 1.8 + t * 1.2)) * (1 - smoothstep(0.55, 0.8, heat));
+                // The rim of the pool is ragged and cooler
+                float edge = saturate((lavaMask - 0.5) * 2.5 + (valueNoise(wp.xz * 11.0) - 0.5) * 1.4 + 0.5);
+                crust = saturate(crust + (1 - edge) * 0.6);
+                float pulse = 0.82 + 0.18 * sin(_Time.y * 1.7 + heat * 6.2831);
+
+                float3 molten = lerp(_LavaCool.rgb, _LavaHot.rgb, smoothstep(0.3, 0.8, heat));
+                float3 lavaColor = lerp(molten, _LavaCrust.rgb, crust);
+                float pool = smoothstep(0.0, 0.35, edge) * lavaMask;
+                o.Albedo = lerp(o.Albedo, lavaColor * 0.5, pool);
+                o.Smoothness = lerp(o.Smoothness, lerp(0.75, 0.25, crust), pool);
+                o.Normal = normalize(lerp(o.Normal, float3(0, 0, 1), pool * (1 - crust)));
+                o.Emission = lerp(o.Emission, molten * (1 - crust * 0.92) * _LavaPoolGlow * pulse, pool);
+            }
+
             if (_PlatuvaHeatmap > 0.5)
             {
                 // Height map colors
                 float4 heat[6] = { _PlatuvaHeat0, _PlatuvaHeat1, _PlatuvaHeat2, _PlatuvaHeat3, _PlatuvaHeat4, _PlatuvaHeat5 };
                 int level = clamp((int)(IN.water.z + 0.5) - 1, 0, 5);
                 o.Albedo = heat[level].rgb;
+                // Volcano hexes are hatched (biome 0 is the volcano, see BiomeSet.IndexOf): told apart without color
+                float volcano = smoothstep(0.42, 0.6, IN.weightsA.x);
+                if (volcano > 0.001)
+                {
+                    float u = (wp.x + wp.z) * 0.70710678 / _HatchSpacing;
+                    float aa = fwidth(u) * 0.75 + 1e-4;
+                    float d = abs(frac(u) - 0.5);
+                    float hatch = 1 - smoothstep(0.2 - aa, 0.2 + aa, d);
+                    o.Albedo *= 1 - hatch * volcano * _HatchDarkness;
+                }
                 o.Emission = 0;
                 o.Smoothness = 0.15;
                 o.Occlusion = lerp(0.8, 1.0, saturate(height * 1.4));
