@@ -208,7 +208,8 @@ namespace Platuva.Buildings
             foreach (var target in targets)
             {
                 int count = move.Type == BuildingType.Hut ? Mathf.Max(1, board.LevelAt(target)) : 1;
-                var ghost = view.Create(move.Type, count, target, board.transform);
+                // Only the building in the preview, not the mound it will stand on
+                var ghost = view.Create(move.Type, count, target, board.transform, false);
                 BuildingView.Tint(ghost, color, ghostMaterial);
                 ghosts.Add(ghost);
                 if (!remote && GameSettings.PlacementPatterns) ghosts.Add(PatternMark(board, target, valid, color));

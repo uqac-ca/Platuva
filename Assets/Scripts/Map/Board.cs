@@ -46,9 +46,22 @@ namespace Platuva.Map
         // Set by the terrain when the ground is not at the flat tile top
         public Func<Hex, float> SurfaceHeight;
 
+        // Set by the terrain: ground height at any point (board space) of a hex and around it
+        public Func<Hex, Vector3, float> GroundHeight;
+
+        // Set by the terrain: fills the vertex data that paints points (board space) near a hex like the ground there
+        // (biome weights in uv1 and uv2, water and level in uv3), for meshes drawn with GroundMaterial
+        public delegate bool GroundPainter(Hex hex, List<Vector3> points, List<Vector4> weightsA, List<Vector2> weightsB, List<Vector4> water);
+        public GroundPainter GroundPaint;
+        public Material GroundMaterial;
+
         // Ground height at the middle of a hex
         public float SurfaceY(Hex hex) =>
             SurfaceHeight != null && cells.ContainsKey(hex) ? SurfaceHeight(hex) : LevelAt(hex) * tileHeight;
+
+        // Ground height at a point of a hex (board space), the relief seen on screen and not only its middle
+        public float GroundY(Hex hex, Vector3 point) =>
+            GroundHeight != null && cells.ContainsKey(hex) ? GroundHeight(hex, point) : SurfaceY(hex);
 
         public Vector3 SurfacePoint(Hex hex) => hex.ToPosition(hexSize) + Vector3.up * SurfaceY(hex);
 

@@ -134,6 +134,31 @@ namespace Platuva.UI
         Text endButtonText;
         int rankingShown = -1;
 
+        // End celebration: the panel pops in, golden rays turn behind it, Nike flies down and confetti falls
+        // for the winner; the defeated see the helmet slide in. Everything is driven from the time the end showed
+        CanvasGroup endGroup;
+        RectTransform endPanel, endRays, endConfettiLayer;
+        Image endRaysImage;
+        Vector2 nikeHome, helmetHome;
+        float endShownAt = -1f;
+        Image rankingBand, rankingWreath;
+        readonly List<Confetto> confetti = new List<Confetto>();
+        static Sprite raysSprite;
+
+        class Confetto
+        {
+            public RectTransform Rect;
+            public Image Image;
+            public float Fall, Sway, Phase, Spin, Angle;
+        }
+
+        // End statistics, on a plaque under the panel
+        RectTransform statsPlaque, statsRows;
+        CanvasGroup statsGroup;
+        float statsHeight;
+        int statsShown = -1;
+        const float EndPanelLift = 90f;      // the panel moves up to leave room for the statistics
+
         class Metope
         {
             public RectTransform Root;
@@ -524,7 +549,8 @@ namespace Platuva.UI
                 m.Dim.color = new Color(1f, 1f, 1f, gone ? 0.85f : 0.72f);
                 m.Out.text = gone ? "déconnecté" : "éliminé";
 
-                bool active = playing && i == turn;
+                // During the game the wreath crowns the player to play, at the end it crowns the winner
+                bool active = playing ? i == turn : game && game.Current == GameLoop.Phase.Over && i == game.Winner;
                 float glow = active ? 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 2.4f) : 0f;
                 m.Glow.color = new Color(1f, 1f, 1f, Mathf.MoveTowards(m.Glow.color.a, glow, dt * 3f));
                 m.Wreath.color = new Color(1f, 1f, 1f, Mathf.MoveTowards(m.Wreath.color.a, active ? 1f : 0f, dt * 3f));
@@ -1023,7 +1049,7 @@ namespace Platuva.UI
 
         void UpdateHeatKey()
         {
-            bool show = heatmap && heatmap.isActiveAndEnabled && game && game.Current != GameLoop.Phase.Over;
+            bool show = heatmap && heatmap.isActiveAndEnabled && game && !game.VictoryReached;
             heatKey.gameObject.SetActive(show);
             if (!show) return;
             string key = heatmap.ToggleKey.ToString();
@@ -1120,21 +1146,302 @@ namespace Platuva.UI
             endVeil = ending.gameObject.AddComponent<Image>();
             endVeil.color = new Color(0.05f, 0.04f, 0.06f, 0.6f);
             endVeil.raycastTarget = true;
+            endGroup = ending.gameObject.AddComponent<CanvasGroup>();
+
+            // Golden rays turning slowly behind the victory panel, and the confetti falling around it
+            endRays = Anchored("Rays", ending, new Vector2(0.5f, 0.5f), new Vector2(0f, EndPanelLift), new Vector2(2200f, 2200f));
+            endRaysImage = endRays.gameObject.AddComponent<Image>();
+            endRaysImage.sprite = RaysSprite();
+            endRaysImage.raycastTarget = false;
+            endRaysImage.color = new Color(LightOchre.r, LightOchre.g, LightOchre.b, 0f);
+            endConfettiLayer = Anchored("Confetti", ending, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            endConfettiLayer.anchorMin = Vector2.zero;
+            endConfettiLayer.anchorMax = Vector2.one;
+            endConfettiLayer.sizeDelta = Vector2.zero;
 
             // Victory: gold frame, rays and Nike flying out of it. Defeat: cracked verdigris frame, the Styx
             // and a fallen Corinthian helmet sliding out of the frame
-            var panel = Anchored("Panel", ending, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(800f, 500f));
+            var panel = Anchored("Panel", ending, new Vector2(0.5f, 0.5f), new Vector2(0f, EndPanelLift), new Vector2(800f, 500f));
+            endPanel = panel;
             endArt = Paint(panel, "victory");
             endNike = Picture("Nike", panel, "nike", -78f, -118f, 450f, 457f);
             endHelmet = Picture("Helmet", panel, "helmet", -72f, 168f, 410f, 356f);
+            CenterPivot(Holder(endHelmet));
+            nikeHome = Holder(endNike).anchoredPosition;
+            helmetHome = Holder(endHelmet).anchoredPosition;
             endTitle = Label("Title", panel, bodyBold, 58, LightOchre, TextAnchor.MiddleCenter, 400, 52, 340, 70, true);
+            CenterPivot(endTitle.rectTransform);     // stamped in from its center
             endSubtitle = Label("Subtitle", panel, display, 24, Stucco, TextAnchor.MiddleCenter, 380, 118, 380, 36, true);
             var tablet = Picture("Tablet", panel, "plaque_no_handles", 390, 158, 360, 220, Image.Type.Sliced);
             rankingList = Node("Ranking", Holder(tablet), 0, 0, 360, 220);
             endButton = PaintedButton(panel, 460, 388, 220, 48, out endButtonText);
             endButton.onClick.AddListener(OnEndButton);
             endCountdown = Label("Countdown", panel, body, 16, Stucco, TextAnchor.MiddleCenter, 400, 438, 340, 26, true);
+
+            // Statistics of the game, filled when the end shows (see BuildStats)
+            statsPlaque = Anchored("Stats", ending, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820f, 240f));
+            Paint(statsPlaque, "plaque_no_handles", Image.Type.Sliced);
+            statsGroup = statsPlaque.gameObject.AddComponent<CanvasGroup>();
         }
+
+        // Soft sunburst drawn once in code: thin rays fading out from the center (white, tinted by the image)
+        static Sprite RaysSprite()
+        {
+            if (raysSprite) return raysSprite;
+            const int size = 256, rays = 18;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { name = "EndRays", wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f - half) / half, dy = (y + 0.5f - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float alpha = 0f;
+                    if (r < 1f)
+                    {
+                        float ray = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(Mathf.Atan2(dy, dx) * rays), 4f);
+                        float fade = Mathf.Pow(1f - r, 0.6f) * Mathf.SmoothStep(0f, 1f, r / 0.12f);
+                        float core = 0.35f * Mathf.Pow(1f - r, 2f);
+                        alpha = Mathf.Clamp01(ray * fade + core);
+                    }
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            raysSprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            return raysSprite;
+        }
+
+        // Moves the pivot of a top-left placed rect to its center without moving it, so it scales and turns in place
+        static void CenterPivot(RectTransform rect)
+        {
+            var size = rect.sizeDelta;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition += new Vector2(size.x * 0.5f, -size.y * 0.5f);
+        }
+
+        static float EaseOutBack(float t)
+        {
+            const float c1 = 1.70158f, c3 = c1 + 1f;
+            t = Mathf.Clamp01(t) - 1f;
+            return 1f + c3 * t * t * t + c1 * t * t;
+        }
+
+        static float EaseOutCubic(float t)
+        {
+            t = 1f - Mathf.Clamp01(t);
+            return 1f - t * t * t;
+        }
+
+        // Player name in his colour, kept readable on the dark plaques (black is shown as light grey)
+        string NameTag(int player)
+        {
+            var c = PlayerColor(player);
+            if (c.maxColorComponent < 0.35f) c = new Color(0.78f, 0.76f, 0.74f);
+            else c *= 0.95f / Mathf.Max(0.01f, c.maxColorComponent);
+            return $"<color=#{ColorUtility.ToHtmlStringRGB(c)}><b>{PlayerName(player)}</b></color>";
+        }
+
+        // ---------------------------------------------------------------- end celebration
+
+        void StartCelebration(bool victory, int champion)
+        {
+            foreach (var piece in confetti)
+                if (piece.Rect) Destroy(piece.Rect.gameObject);
+            confetti.Clear();
+            if (!victory) return;
+
+            var size = ending.rect.size;
+            var palette = new[]
+            {
+                LightOchre, RedOchre, Stucco, new Color(0.47f, 0.66f, 0.32f),
+                champion >= 0 ? PlayerColor(champion) : Cinnabar
+            };
+            for (int i = 0; i < 90; i++)
+            {
+                bool leaf = i % 3 == 0;      // laurel leaves, the rest are gold flakes
+                float w = leaf ? 9f : Random.Range(6f, 10f);
+                float h = leaf ? 18f : Random.Range(10f, 16f);
+                var rect = Node("Confetto", endConfettiLayer, Random.Range(0f, size.x), -Random.Range(20f, size.y * 0.9f), w, h);
+                rect.pivot = new Vector2(0.5f, 0.5f);
+                var image = rect.gameObject.AddComponent<Image>();
+                image.raycastTarget = false;
+                image.color = leaf ? new Color(0.47f, 0.66f, 0.32f) : palette[Random.Range(0, palette.Length)];
+                confetti.Add(new Confetto
+                {
+                    Rect = rect,
+                    Image = image,
+                    Fall = Random.Range(120f, 240f),
+                    Sway = Random.Range(18f, 55f),
+                    Phase = Random.Range(0f, Mathf.PI * 2f),
+                    Spin = Random.Range(-260f, 260f),
+                    Angle = Random.Range(0f, 360f)
+                });
+            }
+        }
+
+        void UpdateCelebration(float t, bool victory)
+        {
+            float dt = Time.unscaledDeltaTime;
+
+            // Whole screen fades in, the panel pops with a small overshoot
+            endGroup.alpha = Mathf.Clamp01(t / 0.35f);
+            endPanel.localScale = Vector3.one * Mathf.LerpUnclamped(0.72f, 1f, EaseOutBack(t / 0.55f));
+
+            // Statistics come a moment later, sliding up under the panel
+            float statsT = EaseOutCubic((t - 0.55f) / 0.5f);
+            statsGroup.alpha = statsT;
+            float statsTop = EndPanelLift - 250f - 14f;
+            statsPlaque.anchoredPosition = new Vector2(0f, statsTop - statsHeight * 0.5f - 40f * (1f - statsT));
+
+            // Title stamped in, with a short wobble
+            float stamp = t - 0.3f;
+            endTitle.rectTransform.localScale = stamp < 0f ? Vector3.zero
+                : Vector3.one * (1f + 0.4f * Mathf.Exp(-stamp * 6f) * Mathf.Cos(stamp * 16f));
+
+            if (victory)
+            {
+                // Nike flies down into the frame, then hovers
+                float fly = EaseOutCubic((t - 0.15f) / 0.8f);
+                Holder(endNike).anchoredPosition = nikeHome + new Vector2(0f, 220f * (1f - fly) + (fly >= 1f ? 6f * Mathf.Sin((t - 0.95f) * 1.7f) : 0f));
+                endNike.color = new Color(1f, 1f, 1f, fly);
+
+                float rays = Mathf.Clamp01((t - 0.2f) / 0.8f) * (0.8f + 0.12f * Mathf.Sin(t * 1.8f));
+                endRaysImage.color = new Color(LightOchre.r, LightOchre.g, LightOchre.b, rays);
+                endRays.localEulerAngles = new Vector3(0f, 0f, -t * 7f);
+                endRays.localScale = Vector3.one * (0.9f + 0.05f * Mathf.Sin(t * 1.3f));
+            }
+            else
+            {
+                endRaysImage.color = Color.clear;
+                // The helmet slides in from below and settles, a bit tilted
+                float slide = EaseOutCubic((t - 0.2f) / 0.9f);
+                var helmet = Holder(endHelmet);
+                helmet.anchoredPosition = helmetHome + new Vector2(0f, -160f * (1f - slide));
+                helmet.localEulerAngles = new Vector3(0f, 0f, 14f * (1f - slide));
+                endHelmet.color = new Color(1f, 1f, 1f, slide);
+            }
+
+            // Winner's line in the ranking: a golden band and a laurel wreath that breathe
+            if (rankingBand) rankingBand.color = new Color(LightOchre.r, LightOchre.g, LightOchre.b, 0.16f + 0.1f * Mathf.Sin(t * 3f));
+            if (rankingWreath) rankingWreath.rectTransform.localScale = Vector3.one * (1f + 0.06f * Mathf.Sin(t * 3f));
+
+            // Confetti: rain for the first seconds (pieces going round), then the last ones fall out of the screen
+            var size = ending.rect.size;
+            bool raining = t < 6f;
+            foreach (var piece in confetti)
+            {
+                if (!piece.Rect) continue;
+                var pos = piece.Rect.anchoredPosition;
+                pos.y -= piece.Fall * dt;
+                pos.x += Mathf.Cos(t * 2.2f + piece.Phase) * piece.Sway * dt;
+                if (pos.y < -size.y - 30f)
+                {
+                    if (!raining)
+                    {
+                        piece.Rect.gameObject.SetActive(false);
+                        continue;
+                    }
+                    pos = new Vector2(Random.Range(0f, size.x), 20f);
+                }
+                piece.Rect.anchoredPosition = pos;
+                piece.Angle += piece.Spin * dt;
+                // Turning on itself (tilt) while it spins: flashes like a real flake
+                piece.Rect.localRotation = Quaternion.Euler(Mathf.Sin(t * 3f + piece.Phase) * 60f, 0f, piece.Angle);
+            }
+        }
+
+        // ---------------------------------------------------------------- end statistics
+
+        // Table of what each player did (tiles, buildings, huts destroyed and lost) and the titles of the game
+        void BuildStats(int me)
+        {
+            if (statsRows) Destroy(statsRows.gameObject);
+            var stats = game.Stats;
+            var stocks = settlements.Stocks;
+            int players = stocks.Count;
+            // Each player takes a line of numbers, then a line about his rivals
+            const float width = 820f, lineHeight = 30f, rivalHeight = 20f, rowHeight = lineHeight + rivalHeight + 2f;
+            const float headerTop = 46f, rowsTop = 86f;
+            statsHeight = rowsTop + players * rowHeight + 66f;
+            statsPlaque.sizeDelta = new Vector2(width, statsHeight);
+            statsRows = Node("Rows", statsPlaque, 0, 0, width, statsHeight);
+
+            Label("Title", statsRows, display, 20, RedOchre, TextAnchor.MiddleCenter, 0, 14, width, 28).text = "Hauts faits de la partie";
+
+            string[] headers = { "Tuiles posées", "Bâtiments construits", "Huttes adverses détruites", "Huttes perdues" };
+            float[] columns = { 360f, 485f, 615f, 740f };
+            for (int k = 0; k < headers.Length; k++)
+                Label("Header", statsRows, body, 14, LightOchre, TextAnchor.MiddleCenter, columns[k] - 62f, headerTop, 124f, 38f).text = headers[k];
+
+            // Same order as the ranking, winner first
+            var order = new List<int>(game.Ranking);
+            for (int p = 0; p < players; p++)
+                if (!order.Contains(p)) order.Add(p);
+
+            for (int row = 0; row < order.Count && row < players; row++)
+            {
+                int player = order[row];
+                float y = rowsTop + row * rowHeight;
+                SetShieldColor(Shield(statsRows, 46f, y + lineHeight * 0.5f, 26f), PlayerColor(player), player);
+                var name = Label("Name", statsRows, display, 17, stocks[player].Eliminated ? Faded : Ink, TextAnchor.MiddleLeft, 66f, y, 220f, lineHeight);
+                name.text = PlayerName(player);
+                name.resizeTextForBestFit = true;
+                name.resizeTextMinSize = 11;
+                name.resizeTextMaxSize = 17;
+                int[] values = { stats.Tiles(player), GameResult.BuildingsPlaced(stocks[player]), stats.HutsDestroyed(player), stats.HutsLost(player) };
+                for (int k = 0; k < values.Length; k++)
+                    Label("Value", statsRows, bodyBold, 18, Ink, TextAnchor.MiddleCenter, columns[k] - 50f, y, 100f, lineHeight).text = values[k].ToString();
+
+                var rivals = Label("Rivals", statsRows, body, 14, Ink, TextAnchor.MiddleLeft, 66f, y + lineHeight, width - 96f, rivalHeight);
+                rivals.text = RivalsLine(stats, player, player == me);
+                rivals.resizeTextForBestFit = true;
+                rivals.resizeTextMinSize = 10;
+                rivals.resizeTextMaxSize = 14;
+            }
+
+            // Titles: the most destructive and the greatest builder
+            var destroyers = GameStats.Best(players, stats.HutsDestroyed);
+            var builders = GameStats.Best(players, p => GameResult.BuildingsPlaced(stocks[p]));
+            string Names(List<int> list) => string.Join(" et ", list.ConvertAll(NameTag));
+            string scourgeTitle = destroyers.Count > 0
+                ? $"<b>Fléau des dieux</b> : {Names(destroyers)} ({Plural(stats.HutsDestroyed(destroyers[0]), "hutte adverse détruite", "huttes adverses détruites")})"
+                : "<b>Fléau des dieux</b> : personne, aucune hutte adverse détruite";
+            string builderTitle = builders.Count > 0
+                ? $"<b>Grand bâtisseur</b> : {Names(builders)} ({Plural(GameResult.BuildingsPlaced(stocks[builders[0]]), "bâtiment", "bâtiments")})"
+                : "";
+            var titles = Label("Titles", statsRows, body, 16, Ink, TextAnchor.MiddleCenter, 24f, rowsTop + players * rowHeight + 6f, width - 48f, 50f);
+            titles.text = builderTitle.Length > 0 ? $"{scourgeTitle}\n{builderTitle}" : scourgeTitle;
+            titles.resizeTextForBestFit = true;
+            titles.resizeTextMinSize = 11;
+            titles.resizeTextMaxSize = 16;
+        }
+
+        // Who this player crushed the most huts of, and who crushed the most of his ("tu" for the one reading it)
+        string RivalsLine(GameStats stats, int player, bool mine)
+        {
+            string Names(List<int> list) => string.Join(" et ", list.ConvertAll(NameTag));
+            string Each(List<int> list) => list.Count > 1 ? " chacun" : "";
+
+            var targets = stats.FavoriteTargets(player);
+            string attacked = targets.Count == 0
+                ? (mine ? "Tu n'as détruit aucune hutte adverse" : "N'a détruit aucune hutte adverse")
+                : (mine ? "Tu as le plus attaqué " : "A le plus attaqué ")
+                  + $"{Names(targets)} ({Plural(stats.HutsCrushedBy(player, targets[0]), "hutte détruite", "huttes détruites")}{Each(targets)})";
+
+            var enemies = stats.WorstEnemies(player);
+            string suffered = enemies.Count == 0
+                ? (mine ? "aucun adversaire n'a détruit tes huttes" : "aucun adversaire n'a détruit ses huttes")
+                : (mine ? "tu as été le plus attaqué par " : "a été le plus attaqué par ")
+                  + $"{Names(enemies)} ({Plural(stats.HutsCrushedBy(enemies[0], player), "hutte perdue", "huttes perdues")}{Each(enemies)})";
+
+            return $"{attacked}  ·  {suffered}";
+        }
+
+        static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
 
         static readonly Color DefeatTitle = new Color(0.66f, 0.95f, 0.88f);
 
@@ -1164,15 +1471,27 @@ namespace Platuva.UI
             if (!over)
             {
                 rankingShown = -1;
+                statsShown = -1;
+                if (endShownAt >= 0f) StartCelebration(false, -1);    // clears the confetti
+                endShownAt = -1f;
                 return;
             }
 
             bool hasWinner = game.Winner >= 0;
             int best = hasWinner ? game.Winner : game.Ranking.Count > 0 ? game.Ranking[0] : -1;
+            // Out of tiles: the first of the ranking wins too, unless he is tied with the second
+            var endStocks = settlements.Stocks;
+            bool clearBest = best >= 0 && (hasWinner || game.Ranking.Count < 2
+                || !GameResult.Tied(endStocks[game.Ranking[0]], endStocks[game.Ranking[1]]));
             // Online, each player sees his own fate; on a shared screen the winner is celebrated
             int me = game.Session is LobbyTurnSession online ? online.MyPlayer : -1;
             bool defeat = me >= 0 && best >= 0 && me != best;
             SetEndMood(defeat);
+            if (endShownAt < 0f)
+            {
+                endShownAt = Time.unscaledTime;
+                StartCelebration(!defeat && clearBest, best);
+            }
             if (defeat)
             {
                 endTitle.text = "ΗΤΤΑ";
@@ -1189,8 +1508,8 @@ namespace Platuva.UI
             }
             else
             {
-                endTitle.text = hasWinner ? "ΝΙΚΗ" : "ΤΕΛΟΣ";
-                endSubtitle.text = !hasWinner ? "Plus aucune tuile"
+                endTitle.text = clearBest ? "ΝΙΚΗ" : "ΤΕΛΟΣ";
+                endSubtitle.text = !hasWinner ? (clearBest ? $"Plus aucune tuile : {PlayerName(best)} l'emporte" : "Plus aucune tuile : égalité")
                     : game.WonByForfeit ? $"{PlayerName(game.Winner)} l'emporte par forfait"
                     : $"{PlayerName(game.Winner)} remporte la victoire";
             }
@@ -1200,12 +1519,21 @@ namespace Platuva.UI
             {
                 rankingShown = signature;
                 foreach (Transform child in rankingList) Destroy(child.gameObject);
+                rankingBand = rankingWreath = null;
                 var stocks = settlements.Stocks;
                 for (int rank = 0; rank < game.Ranking.Count; rank++)
                 {
                     int player = game.Ranking[rank];
                     var stock = stocks[player];
                     float y = 20 + rank * 48;
+                    // The winner's line: golden band and laurel wreath around the shield (animated in UpdateCelebration)
+                    if (rank == 0 && clearBest)
+                    {
+                        rankingBand = Node("Band", rankingList, 8, y + 1, 344, 44).gameObject.AddComponent<Image>();
+                        rankingBand.raycastTarget = false;
+                        rankingWreath = Picture("Wreath", rankingList, "laurel_wreath", 78 - 30, y + 20 - 30, 60, 60);
+                        CenterPivot(rankingWreath.rectTransform);
+                    }
                     Label("Rank", rankingList, bodyBold, 24, RedOchre, TextAnchor.MiddleLeft, 18, y, 44, 40).text = GreekRanks[Mathf.Min(rank, 3)];
                     SetShieldColor(Shield(rankingList, 78, y + 20, 34), PlayerColor(player), player);
                     var name = Label("Name", rankingList, display, 18, stock.Eliminated ? Faded : Ink, TextAnchor.MiddleLeft, 100, y, 130, 40);
@@ -1224,6 +1552,13 @@ namespace Platuva.UI
                     }
                 }
             }
+
+            if (statsShown != signature)
+            {
+                statsShown = signature;
+                BuildStats(me);
+            }
+            UpdateCelebration(Time.unscaledTime - endShownAt, !defeat && clearBest);
 
             // The tutorial ends with its own panel, a new game there would restart a plain local game
             if (game.IsLocal && !SceneFlow.Tutorial)

@@ -99,6 +99,9 @@ namespace Platuva.Terrain
         int coreLevel;
         Biome coreBiome;
         Quaternion coreRotation;
+        // Cell prepared by the last outside query (heights and paint under buildings, many points in a row)
+        bool hasPrepared;
+        Hex preparedHex;
 
         readonly List<Vector3> verts = new List<Vector3>();
         readonly List<Vector3> normals = new List<Vector3>();
@@ -128,6 +131,9 @@ namespace Platuva.Terrain
         {
             board.Changed += OnChanged;
             board.SurfaceHeight = HeightAtCenter;
+            board.GroundHeight = HeightAt;
+            board.GroundPaint = PaintGround;
+            board.GroundMaterial = material;
             board.Covered += OnCovered;
             board.Cleared += OnCleared;
             GameSettings.Changed += ShowBorders;
@@ -137,6 +143,12 @@ namespace Platuva.Terrain
         {
             board.Changed -= OnChanged;
             if (board.SurfaceHeight == (System.Func<Hex, float>)HeightAtCenter) board.SurfaceHeight = null;
+            if (board.GroundHeight == (System.Func<Hex, Vector3, float>)HeightAt) board.GroundHeight = null;
+            if (board.GroundMaterial == material)
+            {
+                board.GroundPaint = null;
+                board.GroundMaterial = null;
+            }
             board.Covered -= OnCovered;
             board.Cleared -= OnCleared;
             GameSettings.Changed -= ShowBorders;
@@ -152,9 +164,42 @@ namespace Platuva.Terrain
             return height;
         }
 
+        // Ground height at a point of a cell or close to it (board space), the water surface over a lake.
+        // The same field the meshes are built from, so buildings can stand on the relief seen on screen
+        float HeightAt(Hex hex, Vector3 point)
+        {
+            if (!PrepareOnce(hex)) return 0f;
+            float height = Height(point);
+            if (Lake(point, out float surface) > 0.1f) height = Mathf.Max(height, surface);
+            return height;
+        }
+
+        // Vertex data painting points (board space) like the ground of a cell and around it, so another mesh drawn
+        // with the terrain material (the mound under a building) wears the same biomes, wetness and level
+        bool PaintGround(Hex hex, List<Vector3> points, List<Vector4> a, List<Vector2> b, List<Vector4> water)
+        {
+            a.Clear();
+            b.Clear();
+            water.Clear();
+            if (!PrepareOnce(hex)) return false;
+            foreach (var p in points) Paint(p, a, b, water);
+            return true;
+        }
+
+        bool PrepareOnce(Hex hex)
+        {
+            if (hasPrepared && preparedHex.Equals(hex)) return true;
+            if (!board.TryGetCell(hex, out var cell)) return false;
+            Prepare(hex, cell);
+            hasPrepared = true;
+            preparedHex = hex;
+            return true;
+        }
+
         public void Reseed(int newSeed)
         {
             seed = newSeed;
+            hasPrepared = false;
             var rng = new System.Random(seed);
             noiseOffset = new Vector2(rng.Next(1000, 5000), rng.Next(1000, 5000));
             foreach (var hex in board.Cells.Keys) dirty.Add(hex);
@@ -162,6 +207,7 @@ namespace Platuva.Terrain
 
         void OnChanged(Hex[] cells)
         {
+            hasPrepared = false;
             foreach (var cell in cells)
             {
                 dirty.Add(cell);
@@ -173,6 +219,7 @@ namespace Platuva.Terrain
 
         void OnCleared()
         {
+            hasPrepared = false;
             foreach (var entry in built.Values) Destroy(entry.mesh);
             foreach (var water in waters.Values)
                 if (water.mesh) Destroy(water.mesh);
@@ -315,6 +362,7 @@ namespace Platuva.Terrain
 
         void Prepare(Hex hex, Board.Cell cell)
         {
+            hasPrepared = false;
             coreCenter = board.ToLocal(hex, 0);
             coreLevel = cell.Level;
             coreBiome = cell.Biome;
@@ -523,7 +571,12 @@ namespace Platuva.Terrain
         {
             verts.Add(toLocal.MultiplyPoint3x4(p));
             normals.Add(toLocal.MultiplyVector(normal).normalized);
+            Paint(p, weightsA, weightsB, weightsC);
+        }
 
+        // Biome weights, water and level at p, for the cell prepared
+        void Paint(Vector3 p, List<Vector4> a, List<Vector2> b, List<Vector4> water)
+        {
             System.Array.Clear(weights, 0, MaxBiomes);
             float total = 0f;
             for (int i = 0; i < 7; i++)
@@ -535,12 +588,12 @@ namespace Platuva.Terrain
             }
             for (int i = 0; i < MaxBiomes; i++) weights[i] /= total;
 
-            weightsA.Add(new Vector4(weights[0], weights[1], weights[2], weights[3]));
-            weightsB.Add(new Vector2(weights[4], weights[5]));
+            a.Add(new Vector4(weights[0], weights[1], weights[2], weights[3]));
+            b.Add(new Vector2(weights[4], weights[5]));
 
             float mask = Lake(p, out float surface);
             // The mask fades the water effects on the ground
-            weightsC.Add(new Vector4(surface, mask, coreLevel, 0f));
+            water.Add(new Vector4(surface, mask, coreLevel, 0f));
         }
 
         // Ground with the lake basins carved in

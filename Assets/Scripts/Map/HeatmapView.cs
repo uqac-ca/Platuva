@@ -5,11 +5,14 @@ namespace Platuva.Map
 {
     // Tab switches to a height map: one color per level (see Tile.HeatColor)
     // and each hex shows its level as a number.
+    // Once the game is won the key does nothing and the map goes back to the normal view, under the end screen
     public class HeatmapView : MonoBehaviour
     {
         [SerializeField] Board board;
         [SerializeField] Camera cam;
         [SerializeField] KeyCode toggleKey = KeyCode.Tab;
+        [Tooltip("Optional, found in the scene when empty")]
+        [SerializeField] Platuva.Game.GameLoop game;
 
         GUIStyle label;
         int labelSize;
@@ -17,10 +20,19 @@ namespace Platuva.Map
         void Start()
         {
             if (!cam) cam = Camera.main;
+            if (!game) game = FindFirstObjectByType<Platuva.Game.GameLoop>();
         }
+
+        // The game is won: no height map anymore
+        bool GameOver => game && game.VictoryReached;
 
         void Update()
         {
+            if (GameOver)
+            {
+                if (Tile.Heatmap) Tile.Heatmap = false;
+                return;
+            }
             // Not while typing in the chat, nor behind a menu (pause, options)
             if (Input.GetKeyDown(toggleKey) && !Hud.InputBlocked && !Hud.Typing) Tile.Heatmap = !Tile.Heatmap;
         }
@@ -83,8 +95,8 @@ namespace Platuva.Map
         // Top center hint and color key
         void DrawLegend(float s)
         {
-            // The Greek HUD has its own key
-            if (Hud.CanvasHud) return;
+            // The Greek HUD has its own key, and the key is gone once the game is won
+            if (Hud.CanvasHud || GameOver) return;
             bool on = Tile.Heatmap;
             float width = (on ? 390f : 200f) * s;
             var area = new Rect((Screen.width - width) * 0.5f, 10 * s, width, 34 * s);

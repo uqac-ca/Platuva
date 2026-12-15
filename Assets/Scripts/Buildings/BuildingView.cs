@@ -19,6 +19,20 @@ namespace Platuva.Buildings
 
         [SerializeField] float lift = 0.02f;
 
+        [Header("Mound")]
+        [Tooltip("How far the flat top of the mound stands over the highest ground under a building")]
+        [SerializeField] float plinth = 0.035f;
+        [Tooltip("Width of the flat top around the building, in world units")]
+        [SerializeField] float plinthMargin = 0.05f;
+        [Tooltip("Shortest reach of the slopes of the mound, they reach further when the mound is high")]
+        [SerializeField] float moundSpread = 0.12f;
+        [Tooltip("How far the foot of the mound goes under the ground, so it melts into the relief")]
+        [SerializeField] float moundSink = 0.02f;
+        // Light stone, when there is no ground material to paint the mound with
+        static readonly Color PlinthColor = new Color(0.6f, 0.55f, 0.47f);
+        const string PlinthName = "Plinth";
+        const string MoundName = "Mound";
+
         [Header("Models")]
         [Tooltip("Model of a hut, standing on y = 0 and centered. Cubes when empty")]
         [SerializeField] GameObject hutModel;
@@ -39,6 +53,10 @@ namespace Platuva.Buildings
         Transform root;
         bool dirty = true;
         readonly HashSet<Hex> pendingAnimations = new HashSet<Hex>();
+        // Top of the building of each hex (board space), for the icons drawn over it
+        readonly Dictionary<Hex, float> tops = new Dictionary<Hex, float>();
+
+        public bool TryGetTop(Hex hex, out float top) => tops.TryGetValue(hex, out top);
 
         public Color PlayerColor(int player)
         {
@@ -68,16 +86,20 @@ namespace Platuva.Buildings
         void OnEnable()
         {
             settlements.Changed += MarkDirty;
+            // A new tile next to a building changes the relief under it
+            if (settlements.Board) settlements.Board.Changed += OnBoardChanged;
             GameEffectsEvents.BuildingPlaced += OnBuildingPlaced;
         }
 
         void OnDisable()
         {
             settlements.Changed -= MarkDirty;
+            if (settlements.Board) settlements.Board.Changed -= OnBoardChanged;
             GameEffectsEvents.BuildingPlaced -= OnBuildingPlaced;
         }
 
         void MarkDirty() => dirty = true;
+        void OnBoardChanged(Hex[] hexes) => dirty = true;
 
         void OnBuildingPlaced(BuildingPlacedEvent e)
         {
@@ -92,16 +114,19 @@ namespace Platuva.Buildings
             dirty = false;
 
             foreach (Transform child in root) Destroy(child.gameObject);
+            tops.Clear();
             foreach (var pair in settlements.Buildings)
             {
                 var shape = Create(pair.Value.Type, pair.Value.Count, pair.Key, root);
+                tops[pair.Key] = TopOf(shape);
                 Tint(shape, PlayerColor(pair.Value.Owner));
                 if (pendingAnimations.Remove(pair.Key))
                     shape.AddComponent<BuildingSpawnAnimator>().Init(pair.Key, shape.transform.localScale);
             }
         }
 
-        public GameObject Create(BuildingType type, int count, Hex hex, Transform parent)
+        // mounds: false for a preview, the building alone at the height it will stand
+        public GameObject Create(BuildingType type, int count, Hex hex, Transform parent, bool mounds = true)
         {
             var board = settlements.Board;
             var shape = new GameObject(type.ToString());
@@ -125,30 +150,236 @@ namespace Platuva.Buildings
                         float angle = ringTurn + i * Mathf.PI * 2f / count;
                         var offset = count == 1 ? Vector3.zero : new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * ring;
                         var yaw = Quaternion.Euler(0f, Noise(hex, 2 + i) % 360, 0f);
-                        if (hutModel) Model(shape.transform, hutModel, offset, hutSize, yaw);
-                        else Part(shape.transform, PrimitiveType.Cube, offset, new Vector3(0.2f, 0.18f, 0.2f) * (hutSize / 0.3f), yaw);
+                        // Each hut stands on its own spot of the relief
+                        var hut = Piece(shape.transform, "Piece", offset, yaw);
+                        if (hutModel) Model(hut, hutModel, Vector3.zero, hutSize, Quaternion.identity);
+                        else Part(hut, PrimitiveType.Cube, Vector3.zero, new Vector3(0.2f, 0.18f, 0.2f) * (hutSize / 0.3f));
+                        StandOnGround(hut, hex, mounds);
                     }
                     break;
                 case BuildingType.Temple:
-                    if (templeModel)
+                    var temple = Piece(shape.transform, "Piece", Vector3.zero, Quaternion.identity);
+                    if (templeModel) Model(temple, templeModel, Vector3.zero, templeSize, Quaternion.identity);
+                    else
                     {
-                        Model(shape.transform, templeModel, Vector3.zero, templeSize, Quaternion.identity);
-                        break;
+                        Part(temple, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.6f, 0.1f, 0.6f));
+                        Part(temple, PrimitiveType.Sphere, Vector3.down * 0.1f, new Vector3(0.4f, 0.4f, 0.4f));
                     }
-                    Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.6f, 0.1f, 0.6f));
-                    Part(shape.transform, PrimitiveType.Sphere, Vector3.down * 0.1f, new Vector3(0.4f, 0.4f, 0.4f));
+                    StandOnGround(temple, hex, mounds);
                     break;
                 case BuildingType.Tower:
-                    if (towerModel)
+                    var tower = Piece(shape.transform, "Piece", Vector3.zero, Quaternion.identity);
+                    if (towerModel) Model(tower, towerModel, Vector3.zero, towerSize, Quaternion.identity);
+                    else
                     {
-                        Model(shape.transform, towerModel, Vector3.zero, towerSize, Quaternion.identity);
-                        break;
+                        Part(tower, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.26f, 0.8f, 0.26f));
+                        Part(tower, PrimitiveType.Cube, Vector3.up * 0.8f, new Vector3(0.34f, 0.1f, 0.34f));
                     }
-                    Part(shape.transform, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.26f, 0.8f, 0.26f));
-                    Part(shape.transform, PrimitiveType.Cube, Vector3.up * 0.8f, new Vector3(0.34f, 0.1f, 0.34f));
+                    StandOnGround(tower, hex, mounds);
                     break;
             }
             return shape;
+        }
+
+        static Transform Piece(Transform parent, string name, Vector3 position, Quaternion rotation)
+        {
+            var piece = new GameObject(name).transform;
+            piece.SetParent(parent, false);
+            piece.localPosition = position;
+            piece.localRotation = rotation;
+            return piece;
+        }
+
+        // The ground is a continuous relief, not flat at the height of the hex middle: a wide temple sank where it
+        // rose and floated where it fell. The piece is lifted to the highest ground under its footprint
+        // (whatever where its model has its origin), on a mound of the ground itself: a flat rectangle under the
+        // building whose sides roll down to the relief around, like a dune, painted like the ground there
+        void StandOnGround(Transform piece, Hex hex, bool mound)
+        {
+            if (!LocalBounds(piece, out var bounds)) return;
+            var board = settlements.Board;
+            var shape = piece.parent;
+
+            // Top of the mound, in the space of the piece: the footprint of the building and a small rim
+            float m = plinthMargin;
+            var min = new Vector2(bounds.min.x - m, bounds.min.z - m);
+            var max = new Vector2(bounds.max.x + m, bounds.max.z + m);
+
+            float low = float.MaxValue, high = float.MinValue;
+            for (int i = 0; i <= 4; i++)
+            for (int j = 0; j <= 4; j++)
+            {
+                var point = new Vector3(Mathf.Lerp(min.x, max.x, i / 4f), 0f, Mathf.Lerp(min.y, max.y, j / 4f));
+                float ground = board.GroundY(hex, ToBoard(shape, piece, point));
+                low = Mathf.Min(low, ground);
+                high = Mathf.Max(high, ground);
+            }
+
+            // Heights in the space of the shape: its origin is at the hex middle
+            float baseY = high + plinth - shape.localPosition.y;
+            piece.localPosition = new Vector3(piece.localPosition.x, baseY - bounds.min.y, piece.localPosition.z);
+
+            if (mound) BuildMound(piece, hex, min, max, bounds.min.y + 0.005f, high + plinth - low);
+        }
+
+        // Shape and pieces only turn around y, so this is a point of the piece in board space
+        static Vector3 ToBoard(Transform shape, Transform piece, Vector3 point) =>
+            shape.localPosition + shape.localRotation * (piece.localPosition + piece.localRotation * point);
+
+        // Mesh of the mound in the space of the piece, top at topY over the rectangle min..max (x, z).
+        // rise: how far the top stands over the lowest ground under it, the slopes spread wider when it is high
+        void BuildMound(Transform piece, Hex hex, Vector2 min, Vector2 max, float topY, float rise)
+        {
+            var board = settlements.Board;
+            var shape = piece.parent;
+            const int Rings = 6;
+            // Rounding of the corners of the top, the slopes around them round more and more
+            const float Corner = 0.03f;
+            float spread = Mathf.Clamp(moundSpread + rise * 1.4f, moundSpread, 0.5f * board.HexSize);
+
+            // Outline of the top: a rectangle with rounded corners, each point with its outward direction
+            var outline = new List<Vector3>();
+            var outward = new List<Vector3>();
+            var inner = new Vector2(Mathf.Min(Corner, (max.x - min.x) * 0.5f), Mathf.Min(Corner, (max.y - min.y) * 0.5f));
+            Vector2 lo = min + inner, hi = max - inner;
+            Vector2[] centers = { new Vector2(hi.x, hi.y), new Vector2(lo.x, hi.y), new Vector2(lo.x, lo.y), new Vector2(hi.x, lo.y) };
+            for (int c = 0; c < 4; c++)
+            {
+                // Corner arc, then the straight side to the next corner
+                for (int a = 0; a < 4; a++)
+                {
+                    float angle = (c * 90f + a * 22.5f) * Mathf.Deg2Rad;
+                    var dir = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                    outline.Add(new Vector3(centers[c].x + dir.x * inner.x, 0f, centers[c].y + dir.z * inner.y));
+                    outward.Add(dir);
+                }
+                float end = (c + 1) * 90f * Mathf.Deg2Rad;
+                var side = new Vector3(Mathf.Cos(end), 0f, Mathf.Sin(end));
+                var from = centers[c] + new Vector2(side.x * inner.x, side.z * inner.y);
+                var to = centers[(c + 1) % 4] + new Vector2(side.x * inner.x, side.z * inner.y);
+                int steps = Mathf.Max(2, Mathf.CeilToInt(Vector2.Distance(from, to) / 0.08f));
+                for (int k = 0; k < steps; k++)
+                {
+                    var q = Vector2.Lerp(from, to, (float)k / steps);
+                    outline.Add(new Vector3(q.x, 0f, q.y));
+                    outward.Add(side);
+                }
+            }
+
+            int count = outline.Count;
+            var vertices = new List<Vector3>();
+            var onBoard = new List<Vector3>();
+            // Board height of the origin of the piece
+            float pieceY = shape.localPosition.y + piece.localPosition.y;
+
+            // The middle of the top, then rings from the edge of the top down to the ground
+            var middle = new Vector3((min.x + max.x) * 0.5f, topY, (min.y + max.y) * 0.5f);
+            vertices.Add(middle);
+            onBoard.Add(ToBoard(shape, piece, middle));
+            for (int r = 0; r <= Rings; r++)
+            {
+                float t = (float)r / Rings;
+                // Gentle at the crest and at the foot, like a dune
+                float fall = t * t * (3f - 2f * t);
+                for (int i = 0; i < count; i++)
+                {
+                    var flat = outline[i] + outward[i] * (spread * t);
+                    float ground = board.GroundY(hex, ToBoard(shape, piece, flat)) - pieceY - moundSink;
+                    // Never above the top: where the ground is higher, the mound goes under it
+                    float y = Mathf.Lerp(topY, Mathf.Min(ground, topY), fall);
+                    var vertex = new Vector3(flat.x, y, flat.z);
+                    vertices.Add(vertex);
+                    onBoard.Add(ToBoard(shape, piece, vertex));
+                }
+            }
+
+            var triangles = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                int a = 1 + i, b = 1 + (i + 1) % count;
+                triangles.Add(0); triangles.Add(b); triangles.Add(a);
+            }
+            for (int r = 0; r < Rings; r++)
+            for (int i = 0; i < count; i++)
+            {
+                int a = 1 + r * count + i, b = 1 + r * count + (i + 1) % count;
+                int c = a + count, d = b + count;
+                triangles.Add(a); triangles.Add(b); triangles.Add(d);
+                triangles.Add(a); triangles.Add(d); triangles.Add(c);
+            }
+
+            var mesh = new Mesh { name = "Mound" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+
+            // Painted like the ground under it (its biomes, water and level), with the ground material
+            var go = new GameObject(PlinthName);
+            go.transform.SetParent(piece, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshOwner>().Mesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            var weightsA = new List<Vector4>();
+            var weightsB = new List<Vector2>();
+            var water = new List<Vector4>();
+            if (board.GroundMaterial && board.GroundPaint != null && board.GroundPaint(hex, onBoard, weightsA, weightsB, water))
+            {
+                mesh.SetUVs(1, weightsA);
+                mesh.SetUVs(2, weightsB);
+                mesh.SetUVs(3, water);
+                renderer.sharedMaterial = board.GroundMaterial;
+                go.name = MoundName;
+            }
+            else renderer.sharedMaterial = DefaultMaterial();
+        }
+
+        static Material defaultMaterial;
+
+        // The material Unity gives its primitives, there in every build
+        static Material DefaultMaterial()
+        {
+            if (defaultMaterial) return defaultMaterial;
+            var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            defaultMaterial = probe.GetComponent<MeshRenderer>().sharedMaterial;
+            Destroy(probe);
+            return defaultMaterial;
+        }
+
+        // Bounds of the meshes of a piece in its own space
+        static bool LocalBounds(Transform piece, out Bounds bounds)
+        {
+            bounds = default;
+            bool any = false;
+            foreach (var filter in piece.GetComponentsInChildren<MeshFilter>())
+            {
+                if (!filter.sharedMesh) continue;
+                var b = filter.sharedMesh.bounds;
+                for (int c = 0; c < 8; c++)
+                {
+                    var corner = new Vector3(
+                        (c & 1) == 0 ? b.min.x : b.max.x,
+                        (c & 2) == 0 ? b.min.y : b.max.y,
+                        (c & 4) == 0 ? b.min.z : b.max.z);
+                    var local = piece.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                    if (!any) bounds = new Bounds(local, Vector3.zero);
+                    else bounds.Encapsulate(local);
+                    any = true;
+                }
+            }
+            return any;
+        }
+
+        // Highest point of a building, in board space
+        float TopOf(GameObject shape)
+        {
+            float top = float.MinValue;
+            foreach (var renderer in shape.GetComponentsInChildren<Renderer>())
+                top = Mathf.Max(top, renderer.bounds.max.y);
+            var board = settlements.Board.transform;
+            if (top == float.MinValue) return board.InverseTransformPoint(shape.transform.position).y;
+            var world = shape.transform.position;
+            return board.InverseTransformPoint(new Vector3(world.x, top, world.z)).y;
         }
 
         public static void Tint(GameObject shape, Color color, Material material = null)
@@ -157,6 +388,15 @@ namespace Platuva.Buildings
             block.SetColor(ColorId, color);
             foreach (var renderer in shape.GetComponentsInChildren<MeshRenderer>())
             {
+                // The mound is ground, whoever owns the building
+                if (!material && renderer.name == MoundName) continue;
+                if (!material && renderer.name == PlinthName)
+                {
+                    var plinthBlock = new MaterialPropertyBlock();
+                    plinthBlock.SetColor(ColorId, PlinthColor);
+                    renderer.SetPropertyBlock(plinthBlock);
+                    continue;
+                }
                 if (material)
                 {
                     // Ghost: one flat material on every slot

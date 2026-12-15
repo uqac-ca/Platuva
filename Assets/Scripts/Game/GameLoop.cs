@@ -110,6 +110,12 @@ namespace Platuva.Game
         // Won because everyone else left (the last player in the running), not by building
         public bool WonByForfeit => Current == Phase.Over && Winner >= 0 && left.Count > 0 && !settlements.Stocks[Winner].HasWon;
         public List<int> Ranking { get; private set; } = new List<int>();
+        // Tiles placed and huts crushed by each player, for the end screen
+        public GameStats Stats { get; } = new GameStats();
+        // True as soon as somebody has won, even before the winning move comes back from the session
+        // (the winner sees it the moment his build goes down): the turn timer stops right there
+        public bool VictoryReached => Current == Phase.Over
+            || (Current != Phase.NotStarted && settlements && settlements.PlayerCount > 1 && settlements.Winner >= 0);
         // Why the game can't start, null when fine
         public string Problem { get; private set; }
 
@@ -281,6 +287,7 @@ namespace Platuva.Game
             left.Clear();
             selectedReserveIndex = -1;
             Ranking.Clear();
+            Stats.Reset(0);
             Problem = null;
             Current = Phase.NotStarted;
             nextReturnTry = 0f;
@@ -293,6 +300,7 @@ namespace Platuva.Game
             builder.End();
             board.Clear();
             settlements.Begin(session.PlayerCount);
+            Stats.Reset(session.PlayerCount);
             reserve = new TwoHexesReserve(biomes.terrains.Length, session.PlayerCount, TileDeck.SeedFrom(session.Seed));
             selectedReserveIndex = -1;
             applied = drawn = 0;
@@ -428,7 +436,7 @@ namespace Platuva.Game
             }
 
             drawn++;
-            PlaceTileWithEffects(move.Player, face, move.Origin, move.Rotation, isReplay);
+            PlaceTileWithEffects(move.Player, face, move.Origin, move.Rotation, isReplay, counts: !move.IsSetup);
             ApplyBuild(move, emitEffects: !isReplay);
         }
 
@@ -447,7 +455,8 @@ namespace Platuva.Game
             board.Place(tile, origin, rotation);
         }
 
-        void PlaceTileWithEffects(int player, TileDeck.Face face, Hex origin, int rotation, bool replay)
+        // counts: false for the setup tiles, which belong to nobody in the end screen statistics
+        void PlaceTileWithEffects(int player, TileDeck.Face face, Hex origin, int rotation, bool replay, bool counts = true)
         {
             var cells = Tile.Cells(origin, rotation);
             bool isEruption = rules != null && rules.Check(origin, rotation, out _) == Placement.Eruption;
@@ -464,6 +473,11 @@ namespace Platuva.Game
             
             PlaceTile(face, origin, rotation);
             int level = board.LevelAt(origin);
+            if (counts)
+            {
+                Stats.TilePlaced(player);
+                foreach (var hut in crushed) Stats.HutsCrushed(player, hut.Building.Owner, hut.Building.Count);
+            }
             
             if(crushed.Count > 0)
                 GameEffectsEvents.RaiseHutsCrushed(new HutsCrushedEvent(player, crushed, replay));
@@ -484,6 +498,7 @@ namespace Platuva.Game
             
             var cells = Tile.Cells(origin, rotation, tile.CellCount);
             int level = board .LevelAt(origin);
+            Stats.TilePlaced(player);
             GameEffectsEvents.RaiseTilePlaced(new TilePlacedEvent(player, origin, rotation, cells, level, isEruption: false, replay));
         }
         void EmitBuildingConstructed(int player, BuildMove build, bool replay)

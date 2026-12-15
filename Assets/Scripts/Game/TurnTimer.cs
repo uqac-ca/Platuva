@@ -7,6 +7,7 @@ namespace Platuva.Game
     // The end of the turn comes from the session (written by the host online), so every machine counts down to the same moment
     // and the timer starts again by itself when the next turn begins
     // Displays and sounds listen to the events, nothing here draws anything
+    // It stops as soon as a player has won, so no clock nor warning runs over the victory
     // At zero, if the turn is ours, GameLoop plays an automatic turn
     public class TurnTimer : MonoBehaviour
     {
@@ -40,8 +41,9 @@ namespace Platuva.Game
         void Update()
         {
             var session = game ? game.Session : null;
+            // Stops the moment the game is won (VictoryReached), not only once the winning move is back from the session
             bool playing = session != null && session.InGame
-                           && game.Current != GameLoop.Phase.NotStarted && game.Current != GameLoop.Phase.Over;
+                           && game.Current != GameLoop.Phase.NotStarted && !game.VictoryReached;
             var end = playing && session.TurnSeconds > 0 ? session.TurnEndsUtc : null;
 
             if (end == null)
