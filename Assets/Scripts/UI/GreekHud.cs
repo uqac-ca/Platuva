@@ -16,7 +16,7 @@ namespace Platuva.UI
     // Top right : a panel displaying 2-Hex tiles available according to the number of players 
     // Under it: a clepsydra for the turn timer. Bottom center: a stoa, one painted bay per build action.
     // Bottom left: a stele with the turn. Bottom right: a kylix holding the tile to place. End: Nike and the ranking.
-    // Built from code when a scene with a GameLoop loads, the art comes from UiAssets (Addressables, drawn at 2x).
+    // Built from code when a scene with a GameLoop loads, the art comes from UiAssets (packed content, drawn at 2x).
     // While it is on, the IMGUI panels of GameHUD, TimerHUD, BuildingPlacer and HeatmapView step aside (Hud.CanvasHud).
     public class GreekHud : MonoBehaviour
     {

@@ -117,3 +117,8 @@ InitTestScene*.unity*
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
 ProjectSettings/Packages/com.unity.testtools.codecoverage/Settings.json
+
+# YooAsset content: build output and the packed copy in StreamingAssets (rebuilt with Platuva > Content > Build)
+/[Bb]undles/
+/[Aa]ssets/StreamingAssets/content/
+/[Aa]ssets/StreamingAssets/content.meta

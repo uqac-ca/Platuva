@@ -1,13 +1,13 @@
 using System.Collections;
 using Platuva.Menu;
+using Platuva.Content;
 using UnityEngine;
-using UnityEngine.AddressableAssets;
 
 namespace Platuva.Core
 {
     // Lives in the Bootstrap scene and survives scene changes.
     // Put persistent systems as children of this object.
-    // The other scenes are Addressables (bundles in StreamingAssets), this is the only scene in the player.
+    // The other scenes are packed content (encrypted bundles in StreamingAssets, see GameContent), this is the only scene in the player.
     public class Bootstrap : MonoBehaviour
     {
         public const string EditorStartSceneKey = "Platuva.EditorStartScene";
@@ -26,8 +26,13 @@ namespace Platuva.Core
             // can be on screen yet at this point, so this draws itself with no art
             spinner = gameObject.AddComponent<LoadingSpinner>();
 
-            // The catalog of the bundles must be read before any scene can be found
-            yield return Addressables.InitializeAsync();
+            // The manifest of the content must be read before any scene can be found
+            yield return GameContent.Initialize();
+            if (!GameContent.Ready)
+            {
+                Destroy(spinner);
+                yield break;
+            }
 
             string scene = firstScene;
 #if UNITY_EDITOR
@@ -38,7 +43,7 @@ namespace Platuva.Core
 #endif
             if (!SceneLoader.Exists(scene))
             {
-                Debug.LogError($"Bootstrap: scene {scene} is not an Addressable, run Platuva > Build UI atlases and addressables");
+                Debug.LogError($"Bootstrap: scene {scene} is not in the content, run Platuva > Content > Set up and build");
                 Destroy(spinner);
                 yield break;
             }

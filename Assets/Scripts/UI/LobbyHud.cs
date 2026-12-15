@@ -10,7 +10,7 @@ namespace Platuva.UI
     // Lobby panel in the style of GreekHud: a dark stone plaque with painted buttons and engraved fields
     // Replaces the IMGUI panel of MultiplayerTestUI (which steps aside while this one is on, see Active)
     // Sign in, create / join a room, waiting room (code, players, kick, turn time, start) and leave
-    // Built from code when a scene with a MultiplayerTestUI loads, the art comes from UiAssets (Addressables)
+    // Built from code when a scene with a MultiplayerTestUI loads, the art comes from UiAssets (packed content)
     public class LobbyHud : MonoBehaviour
     {
         const float ArtPixelsPerUnit = 200f;

@@ -1,15 +1,15 @@
 using System;
 using System.Collections.Generic;
+using Platuva.Content;
 using UnityEngine;
-using UnityEngine.AddressableAssets;
-using UnityEngine.ResourceManagement.AsyncOperations;
-using UnityEngine.ResourceManagement.ResourceProviders;
 using UnityEngine.SceneManagement;
+using YooAsset;
 
 namespace Platuva.Core
 {
-    // Loads the game scenes (MainMenu, Lobby, Game). They are Addressables: the scenes and everything they use
-    // live in bundles in StreamingAssets, only the Bootstrap scene is in the player. The address of a scene is its name.
+    // Loads the game scenes (MainMenu, Lobby, Game). They are packed content (see GameContent): the scenes and everything
+    // they use live in encrypted bundles in StreamingAssets, only the Bootstrap scene is in the player.
+    // A scene is found by its name.
     public static class SceneLoader
     {
         public static bool IsLoading { get; private set; }
@@ -17,29 +17,25 @@ namespace Platuva.Core
 
         // Scene prepared in the background (Preload), waiting for Load to be shown
         static string preparedName;
-        static AsyncOperationHandle<SceneInstance> prepared;
+        static SceneHandle prepared;
         static bool preparedLoaded, activateAsked;
 
-        // The handles are never released on purpose: the title menu canvas lives on from MainMenu into the other scenes,
-        // it needs the assets of the MainMenu bundle to stay loaded
-        static readonly List<AsyncOperationHandle<SceneInstance>> handles = new List<AsyncOperationHandle<SceneInstance>>();
+        // Bundles are never unloaded (GameContent does not unload unused bundles): the title menu canvas lives on from
+        // MainMenu into the other scenes, it needs the assets of the MainMenu bundle to stay loaded
+        static readonly List<SceneHandle> handles = new List<SceneHandle>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset()
         {
             IsLoading = false;
             preparedName = null;
+            prepared = null;
             preparedLoaded = activateAsked = false;
             handles.Clear();
         }
 
-        // True when a scene of this name can be loaded (Addressables must be initialized)
-        public static bool Exists(string sceneName)
-        {
-            foreach (var locator in Addressables.ResourceLocators)
-                if (locator.Locate(sceneName, typeof(SceneInstance), out _)) return true;
-            return false;
-        }
+        // True when a scene of this name can be loaded (GameContent must be ready)
+        public static bool Exists(string sceneName) => GameContent.Exists(sceneName);
 
         public static void Load(string sceneName)
         {
@@ -53,14 +49,14 @@ namespace Platuva.Core
             if (IsLoading) return;
 
             IsLoading = true;
-            var handle = Addressables.LoadSceneAsync(sceneName, LoadSceneMode.Single, true);
+            var handle = GameContent.Package.LoadSceneAsync(sceneName, LoadSceneMode.Single);
             handles.Add(handle);
             handle.Completed += done =>
             {
                 IsLoading = false;
-                if (done.Status != AsyncOperationStatus.Succeeded)
+                if (done.Status != EOperationStatus.Succeeded)
                 {
-                    Debug.LogError($"SceneLoader: could not load {sceneName}, build the Addressables content");
+                    Debug.LogError($"SceneLoader: could not load {sceneName} ({done.Error}), run Platuva > Content > Build");
                     return;
                 }
                 Loaded?.Invoke(sceneName);
@@ -76,19 +72,29 @@ namespace Platuva.Core
             IsLoading = true;
             preparedName = sceneName;
             preparedLoaded = activateAsked = false;
-            prepared = Addressables.LoadSceneAsync(sceneName, LoadSceneMode.Single, false);
-            prepared.Completed += done =>
+            // allowSceneActivation false: the load stops at 90% (Unity's own rule) until Activate.
+            // So Completed only fires after Activate: the "loaded" state is watched through the progress instead
+            prepared = GameContent.Package.LoadSceneAsync(sceneName, LoadSceneMode.Single, LocalPhysicsMode.None, false);
+            var watched = prepared;
+            watched.Completed += done =>
             {
-                if (done.Status != AsyncOperationStatus.Succeeded)
+                if (done.Status == EOperationStatus.Succeeded) return;
+                Debug.LogError($"SceneLoader: could not load {sceneName} ({done.Error}), run Platuva > Content > Build");
+                if (prepared == watched)
                 {
-                    Debug.LogError($"SceneLoader: could not load {sceneName}, build the Addressables content");
                     preparedName = null;
-                    IsLoading = false;
-                    return;
+                    prepared = null;
                 }
+                IsLoading = false;
+            };
+            SceneLoaderPump.Watch(() =>
+            {
+                if (prepared != watched || !watched.IsValid) return true;
+                if (watched.IsDone || watched.Progress < 0.9f) return watched.IsDone;
                 preparedLoaded = true;
                 if (activateAsked) Activate();
-            };
+                return true;
+            });
         }
 
         static void Activate()
@@ -96,13 +102,40 @@ namespace Platuva.Core
             string name = preparedName;
             var handle = prepared;
             preparedName = null;
+            prepared = null;
             preparedLoaded = activateAsked = false;
             handles.Add(handle);
-            handle.Result.ActivateAsync().completed += _ =>
+            handle.Completed += done =>
             {
                 IsLoading = false;
-                Loaded?.Invoke(name);
+                if (done.Status == EOperationStatus.Succeeded) Loaded?.Invoke(name);
             };
+            handle.AllowSceneActivation();
+        }
+    }
+
+    // Polls conditions once per frame (YooAsset has no "ready to activate" event for a suspended scene load)
+    sealed class SceneLoaderPump : MonoBehaviour
+    {
+        static SceneLoaderPump instance;
+        readonly List<Func<bool>> watches = new List<Func<bool>>();
+
+        // check returns true when it is done and should stop being called
+        public static void Watch(Func<bool> check)
+        {
+            if (!instance)
+            {
+                var go = new GameObject("SceneLoaderPump") { hideFlags = HideFlags.HideAndDontSave };
+                DontDestroyOnLoad(go);
+                instance = go.AddComponent<SceneLoaderPump>();
+            }
+            instance.watches.Add(check);
+        }
+
+        void Update()
+        {
+            for (int i = watches.Count - 1; i >= 0; i--)
+                if (watches[i]()) watches.RemoveAt(i);
         }
     }
 }

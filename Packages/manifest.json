@@ -1,7 +1,7 @@
 {
   "dependencies": {
     "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main",
-    "com.unity.addressables": "1.21.21",
+    "com.tuyoogame.yooasset": "3.0.7",
     "com.unity.burst": "1.8.29",
     "com.unity.collab-proxy": "2.12.4",
     "com.unity.feature.development": "1.0.1",
@@ -45,5 +45,21 @@
     "com.unity.modules.vr": "1.0.0",
     "com.unity.modules.wind": "1.0.0",
     "com.unity.modules.xr": "1.0.0"
-  }
+  },
+  "scopedRegistries": [
+    {
+      "name": "package.openupm.com",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.tuyoogame.yooasset"
+      ]
+    },
+    {
+      "name": "Moeland",
+      "url": "https://upm.escartem.moe/6573aa824e8539696cd26e1b0b748e9a/",
+      "scopes": [
+        "one.moeland"
+      ]
+    }
+  ]
 }

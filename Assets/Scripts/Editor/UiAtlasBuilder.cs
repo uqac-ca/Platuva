@@ -1,30 +1,24 @@
 using System.Collections.Generic;
 using UnityEditor;
-using UnityEditor.AddressableAssets;
-using UnityEditor.AddressableAssets.Settings;
-using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 using UnityEditor.U2D;
 using UnityEngine;
 using UnityEngine.U2D;
-using Platuva.UI;
 
 namespace Platuva.EditorTools
 {
-    // Menu: Platuva > Build UI atlases and addressables. Safe to run again, it only fixes what differs.
+    // Menu: Platuva > Build UI atlases and content. Safe to run again, it only fixes what differs.
     //  1. UI textures become sprites with the right import settings (pixels per unit, 9-slice borders)
     //  2. They are packed into two Sprite Atlas V2 assets:
     //       UIMenu: used by the title menu scene, UIHud: loaded at runtime (GreekHud, LobbyHud).
     //       Both are kept out of the player (late binding) and shipped in a bundle
-    //  3. The atlases, the HUD fonts and the scenes (MainMenu, Lobby, Game) are addressable, in local groups:
-    //     the bundles go to StreamingAssets with the player, only the Bootstrap scene stays in the player
+    //  3. The atlases, the HUD fonts and the scenes (MainMenu, Lobby, Game) are set up as packed content (ContentBuilder):
+    //     encrypted bundles in StreamingAssets, only the Bootstrap scene stays in the player
     public static class UiAtlasBuilder
     {
         const string HudFolder = "Assets/Art/UI/Hud";
         const string MenuFolder = "Assets/Art/Menu";
         const string FontFolder = "Assets/Art/Fonts/Greece";
         const string AtlasFolder = "Assets/Art/UI/Atlases";
-        const string GroupName = "Default Local Group";
-        const string ScenesGroupName = "Scenes";
 
         // 9-slice borders in texture pixels (left, bottom, right, top) = the border drawn by the HUD + the baked shadow margin
         static readonly Dictionary<string, Vector4> HudBorders = new Dictionary<string, Vector4>
@@ -37,7 +31,7 @@ namespace Platuva.EditorTools
             { "button_pressed", new Vector4(52 + 16, 46 + 16, 52 + 16, 46 + 16) },
         };
 
-        [MenuItem("Platuva/Build UI atlases and addressables")]
+        [MenuItem("Platuva/Build UI atlases and content")]
         public static void Run()
         {
             if (EditorApplication.isPlaying)
@@ -52,13 +46,14 @@ namespace Platuva.EditorTools
             AssetDatabase.Refresh();
 
             if (!AssetDatabase.IsValidFolder(AtlasFolder)) AssetDatabase.CreateFolder("Assets/Art/UI", "Atlases");
-            string hud = MakeAtlas("UIHud", HudFolder, false);
-            string menu = MakeAtlas("UIMenu", MenuFolder, false);
+            MakeAtlas("UIHud", HudFolder, false);
+            MakeAtlas("UIMenu", MenuFolder, false);
             AssetDatabase.SaveAssets();
 
-            MakeAddressables(hud, menu);
+            ContentBuilder.Setup();
+            KeepOnlyBootstrapInPlayer();
             AssetDatabase.SaveAssets();
-            Debug.Log("Platuva: UI atlases and addressables are up to date.");
+            Debug.Log("Platuva: UI atlases and content setup are up to date (Platuva > Content > Build to pack them).");
         }
 
         static void PrepareTextures(string folder, float pixelsPerUnit, bool borders)
@@ -100,7 +95,7 @@ namespace Platuva.EditorTools
             }
         }
 
-        // The atlas packs a whole folder. includeInBuild = false makes it late bound (Addressables)
+        // The atlas packs a whole folder. includeInBuild = false makes it late bound (loaded from the content, see UiAssets)
         static string MakeAtlas(string name, string folder, bool includeInBuild)
         {
             string path = AtlasFolder + "/" + name + ".spriteatlasv2";
@@ -142,59 +137,17 @@ namespace Platuva.EditorTools
             return path;
         }
 
-        static void MakeAddressables(string hudAtlasPath, string menuAtlasPath)
+        // Only Bootstrap stays in the player, the other scenes are in the content and would be in it twice
+        static void KeepOnlyBootstrapInPlayer()
         {
-            var settings = AddressableAssetSettingsDefaultObject.GetSettings(true);
-            var group = settings.FindGroup(GroupName) ?? settings.DefaultGroup;
-            MakeLocal(settings, group);
-            settings.BuildAddressablesWithPlayerBuild = AddressableAssetSettings.PlayerBuildOption.BuildWithPlayer;
-
-            // The menu atlas is asked for by its name (late binding), so its address is its name
-            Entry(settings, group, menuAtlasPath, "UIMenu");
-            Entry(settings, group, hudAtlasPath, UiAssets.HudAtlasAddress);
-            Entry(settings, group, FontFolder + "/MarcellusSC-Regular.ttf", UiAssets.DisplayFontAddress);
-            Entry(settings, group, FontFolder + "/EBGaramond-Regular.ttf", UiAssets.BodyFontAddress);
-            Entry(settings, group, FontFolder + "/EBGaramond-SemiBold.ttf", UiAssets.BodyBoldFontAddress);
-
-            // Scenes: one group, everything they use goes in the bundles with them (not in the player)
-            var scenes = settings.FindGroup(ScenesGroupName)
-                         ?? settings.CreateGroup(ScenesGroupName, false, false, false, null, typeof(BundledAssetGroupSchema), typeof(ContentUpdateGroupSchema));
-            MakeLocal(settings, scenes);
-            foreach (string scene in new[] { "MainMenu", "Lobby", "Game" })
-                Entry(settings, scenes, "Assets/Scenes/" + scene + ".unity", scene);
-
-            // Only Bootstrap stays in the player, the other scenes would be in it twice
             var kept = new List<EditorBuildSettingsScene>();
             foreach (var existing in EditorBuildSettings.scenes)
             {
                 string name = System.IO.Path.GetFileNameWithoutExtension(existing.path);
-                if (name == "MainMenu" || name == "Lobby" || name == "Game") continue;
+                if (System.Array.IndexOf(ContentBuilder.Scenes, name) >= 0) continue;
                 kept.Add(existing);
             }
             EditorBuildSettings.scenes = kept.ToArray();
-            EditorUtility.SetDirty(settings);
-        }
-
-        // Local group: built to Library/.../aa, copied to StreamingAssets/aa with the player
-        static void MakeLocal(AddressableAssetSettings settings, AddressableAssetGroup group)
-        {
-            var schema = group.GetSchema<BundledAssetGroupSchema>();
-            schema.BuildPath.SetVariableByName(settings, AddressableAssetSettings.kLocalBuildPath);
-            schema.LoadPath.SetVariableByName(settings, AddressableAssetSettings.kLocalLoadPath);
-            schema.IncludeInBuild = true;
-            schema.BundleMode = BundledAssetGroupSchema.BundlePackingMode.PackTogether;
-        }
-
-        static void Entry(AddressableAssetSettings settings, AddressableAssetGroup group, string path, string address)
-        {
-            string guid = AssetDatabase.AssetPathToGUID(path);
-            if (string.IsNullOrEmpty(guid))
-            {
-                Debug.LogError("Platuva: asset not found " + path);
-                return;
-            }
-            var entry = settings.CreateOrMoveEntry(guid, group, false, false);
-            entry.address = address;
         }
     }
 }

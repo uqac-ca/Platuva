@@ -4,7 +4,7 @@ namespace Platuva.Core
 {
     // Simple spinner drawn with OnGUI, no art needed: a ring of fading dots that spins, tucked in a corner
     // so it never sits over where the title menu's own artwork fades in.
-    // Used by Bootstrap while it reads the Addressables catalog and loads the first scene,
+    // Used by Bootstrap while it reads the content manifest and loads the first scene,
     // before any themed UI (GreekHud, LobbyHud, the title menu) can be on screen.
     public class LoadingSpinner : MonoBehaviour
     {
