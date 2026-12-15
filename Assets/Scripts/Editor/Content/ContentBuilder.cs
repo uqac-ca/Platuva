@@ -12,22 +12,26 @@ namespace Platuva.EditorTools
 {
     // Menu: Platuva > Content
     //   Set up and build: writes YooAsset's settings and collector for the game content, then builds it
-    //   Build: builds the content for the active build target into StreamingAssets/content/core
+    //   Build: builds the content for the active build target into StreamingAssets/content/core (keeps type trees)
     //   Rebuild from scratch: same without the build caches
+    //   Build for a player build: builds the shipping content (type trees stripped) for the active target
     //   Use packed content in Play mode: load the real encrypted bundles in the editor instead of simulating them
-    // The content is also built on its own when the player is built from File > Build Settings (ContentBuildHook).
-    // A player built from a script must call ContentBuilder.Build(target, forPlayer: true) first: YooAsset cannot
-    // build bundles once Unity's player build has started.
-    // The menu builds keep the type trees: the editor refuses bundles without them. Only the player build strips
-    // them (ContentConfig.DisableTypeTree), so after a player build, Build again before playing packed in the editor
+    //
+    // The content must be built BEFORE the player: YooAsset cannot build bundles once Unity's player build has
+    // started, and we deliberately do not wrap the Build Settings button (that single hook is left to the build/
+    // obfuscation tooling). Run "Build for a player build", then build the player; ContentBuildCheck verifies it.
+    // Player content has no type trees and the editor cannot load it, so run "Build" again to play packed afterwards.
     public static class ContentBuilder
     {
         const string SettingsFolder = "Assets/Settings/Content";
         const string YooSettingsPath = "Assets/Resources/YooAssetSettings.asset";
-        const string LastBuildKey = "Platuva.Content.LastBuild";
 
-        // True when the content in StreamingAssets was built, this editor session, for a player of this platform
-        public static bool BuiltForPlayer(BuildTarget target) => SessionState.GetString(LastBuildKey, "") == $"{target}|True";
+        // Durable marker of the last build (in Library, not shipped, not git), survives domain reloads and restarts
+        static string MarkerPath => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "PlatuvaContentBuild.txt");
+
+        // True when the content in StreamingAssets was last built for a player of this platform
+        public static bool BuiltForPlayer(BuildTarget target) =>
+            File.Exists(MarkerPath) && File.ReadAllText(MarkerPath) == $"{target}|True";
 
         public static bool HasBuiltContent() =>
             File.Exists($"{Application.streamingAssetsPath}/{ContentConfig.RootFolder}/{ContentConfig.PackageName}/{ContentConfig.FilePrefix}_{ContentConfig.PackageName}.version");
@@ -56,6 +60,14 @@ namespace Platuva.EditorTools
         // Throws away YooAsset's and the build pipeline's caches first (after changing ContentConfig's hardening flags)
         [MenuItem("Platuva/Content/Rebuild from scratch", false, 102)]
         static void RebuildMenu() => Build(EditorUserBuildSettings.activeBuildTarget, true);
+
+        // Run this before building the player: produces the shipping content (type trees stripped)
+        [MenuItem("Platuva/Content/Build for a player build", false, 103)]
+        static void BuildForPlayerMenu()
+        {
+            if (Build(EditorUserBuildSettings.activeBuildTarget, forPlayer: true))
+                Debug.Log("Platuva: shipping content is ready. Build the player now. To play packed in the editor again, run Platuva > Content > Build.");
+        }
 
         [MenuItem("Platuva/Content/Use packed content in Play mode", false, 120)]
         static void TogglePacked()
@@ -203,7 +215,7 @@ namespace Platuva.EditorTools
 
             CleanShippedFolder();
             AssetDatabase.Refresh();
-            SessionState.SetString(LastBuildKey, $"{target}|{forPlayer}");
+            File.WriteAllText(MarkerPath, $"{target}|{forPlayer}");
             Debug.Log($"Platuva: content built for {target} ({(forPlayer ? "player" : "editor Play mode")}) into StreamingAssets/{ContentConfig.RootFolder}/{ContentConfig.PackageName}.");
             return true;
         }
@@ -230,34 +242,9 @@ namespace Platuva.EditorTools
         }
     }
 
-    // File > Build Settings > Build (and Build And Run): builds the content for the player first, then the player.
-    // It cannot happen in a pre-build callback: YooAsset refuses to build while Unity is building a player
-    [InitializeOnLoad]
-    static class ContentBuildHook
-    {
-        static ContentBuildHook()
-        {
-            BuildPlayerWindow.RegisterBuildPlayerHandler(BuildPlayer);
-        }
-
-        static void BuildPlayer(BuildPlayerOptions options)
-        {
-            if (!ContentBuilder.Build(options.target, forPlayer: true))
-                throw new BuildPlayerWindow.BuildMethodException("Platuva: the content could not be built, see the console");
-            try
-            {
-                BuildPlayerWindow.DefaultBuildMethods.BuildPlayer(options);
-            }
-            finally
-            {
-                // The player content (no type trees) cannot be loaded in the editor: put the editor one back
-                if (EditorPrefs.GetBool(GameContent.PackedInEditorKey, false))
-                    ContentBuilder.Build(EditorUserBuildSettings.activeBuildTarget);
-            }
-        }
-    }
-
-    // Last check once the player build has started (it can no longer build the content itself)
+    // Verifies the content before the player build. We do not wrap the Build Settings button (that single handler is
+    // left to the build/obfuscation tooling): YooAsset also cannot build bundles once the player build has started,
+    // so the content is a separate step (Platuva > Content > Build for a player build). This only reads files.
     class ContentBuildCheck : IPreprocessBuildWithReport
     {
         public int callbackOrder => 0;
@@ -265,10 +252,10 @@ namespace Platuva.EditorTools
         public void OnPreprocessBuild(UnityEditor.Build.Reporting.BuildReport report)
         {
             if (!ContentBuilder.HasBuiltContent())
-                throw new BuildFailedException("Platuva: no content in StreamingAssets. Build from File > Build Settings, or call ContentBuilder.Build(target, forPlayer: true) before BuildPipeline.BuildPlayer");
+                throw new BuildFailedException("Platuva: no content in StreamingAssets. Run Platuva > Content > Build for a player build, then build the player.");
             if (!ContentBuilder.BuiltForPlayer(report.summary.platform))
-                Debug.LogWarning($"Platuva: the content in StreamingAssets was not built for a {report.summary.platform} player in this session " +
-                                 "(it may be stale, or keep its type trees). Build from File > Build Settings to rebuild it first.");
+                Debug.LogWarning($"Platuva: the content in StreamingAssets was not built for a {report.summary.platform} player " +
+                                 "(it may keep its type trees or be stale). Run Platuva > Content > Build for a player build first.");
         }
     }
 }
