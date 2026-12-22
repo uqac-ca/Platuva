@@ -365,6 +365,13 @@
       "dependencies": {},
       "url": "https://upm.escartem.moe/6573aa824e8539696cd26e1b0b748e9a"
     },
+    "one.moeland.metadata": {
+      "version": "1.0.1",
+      "depth": 0,
+      "source": "registry",
+      "dependencies": {},
+      "url": "https://upm.escartem.moe/6573aa824e8539696cd26e1b0b748e9a"
+    },
     "com.unity.modules.ai": {
       "version": "1.0.0",
       "depth": 0,
